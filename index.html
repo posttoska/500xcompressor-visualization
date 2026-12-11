@@ -1,0 +1,2055 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory rows through attention: MY-ICAE MIX vs 500xCompressor</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0b0b0b; color: #e6e6e6; overflow: hidden;
+  font-family: "Segoe UI", system-ui, sans-serif; }
+#app { display: grid; width: 100vw; height: 100vh;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 26.5vw, 380px);
+  grid-template-rows: minmax(0, 1fr) auto auto; }
+#stageWrap { grid-column: 1; grid-row: 1; position: relative; min-width: 0; min-height: 0; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+#tools { position: absolute; bottom: 8px; right: 8px; display: flex; gap: 5px; }
+#tools button { background: rgba(26, 28, 32, 0.85); }
+#caption { grid-column: 1; grid-row: 2; padding: 3px 12px 5px; color: #8d929a; line-height: 1.3;
+  font-size: clamp(10px, 0.82vw, 12px); }
+/* type sizes follow the smaller of width and height, so a scaled laptop display (about 1280 x 590) still fits;
+   if a very short window still does not fit, the sidebar scrolls rather than clipping silently */
+#side { grid-column: 2; grid-row: 1 / span 2; min-height: 0; overflow-x: hidden; overflow-y: auto; border-left: 1px solid #23252a;
+  padding: 7px 10px 5px; display: flex; flex-direction: column; gap: 5px; font-size: clamp(9.5px, min(0.82vw, 1.6vh), 12px); }
+#hdr { display: flex; align-items: baseline; gap: 8px; }
+#stepNo { font: 600 clamp(15px, 1.3vw, 19px) "Cambria Math", Cambria, "Times New Roman", serif; color: #f4f4f4; }
+#stepId { font-family: "Segoe UI", system-ui, sans-serif; color: #9aa3ad; font-size: 0.95em; letter-spacing: 0.02em; }
+#tNow { margin-left: auto; color: #7d838b; font-variant-numeric: tabular-nums; }
+#title { font: 600 clamp(13px, 1.08vw, 16px) / 1.25 "Cambria Math", Cambria, "Times New Roman", serif; color: #ffffff; }
+.rule { font: 400 clamp(10.5px, min(0.9vw, 1.75vh), 13px) / 1.3 "Cambria Math", Cambria, "Times New Roman", serif; color: #e9e9e9; }
+.rule b { font-family: "Segoe UI", system-ui, sans-serif; font-weight: 600; font-size: 0.86em; color: #bfc6ce; }
+.rule.other { opacity: 0.42; font-size: clamp(9.5px, min(0.82vw, 1.6vh), 12px); }
+#tbl { width: 100%; border-collapse: collapse; font-size: clamp(9.5px, min(0.88vw, 1.5vh), 13px); line-height: 1.18; table-layout: fixed; }
+#tbl th { text-align: left; color: #8f959c; font-weight: 600; padding: 1px 3px; border-bottom: 1px solid #2a2d33; }
+#tbl th:first-child { width: 31%; }
+#tbl td { padding: 1px 3px; vertical-align: top; color: #c7ccd2; border-bottom: 1px solid #191b1f; }
+#tbl td:first-child { color: #9aa1a9; }
+#tbl td.diff { color: #ffd9a8; }
+#tbl td.diff::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: #f0883e;
+  margin-right: 3px; vertical-align: 1px; }
+#tbl.mA td.ca, #tbl.mB td.cb, #tbl.mA th.ca, #tbl.mB th.cb { color: #ffffff; }
+#tbl.mA td.cb, #tbl.mB td.ca { opacity: 0.7; }
+#tbl tr.hl td { background: #1b2a30; }
+#tbl tr.hl td:first-child { color: #22c3d6; box-shadow: inset 3px 0 0 #22c3d6; }
+#ctrs { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; font-size: clamp(9.5px, min(0.88vw, 1.5vh), 13px); line-height: 1.2; }
+#ctrs > div { display: contents; }
+#ctrs .k { color: #8f959c; }
+#ctrs span:last-child { color: #e9e9e9; font-variant-numeric: tabular-nums; }
+#ctrs .now { color: #22c3d6; font-weight: 600; }
+#ctrs .dimv { color: #737a82; }
+#histWrap { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.hh { color: #8f959c; margin-bottom: 0; }
+#hist { margin: 0; padding: 0; list-style: none; font-size: clamp(9px, min(0.8vw, 1.55vh), 11.5px); line-height: 1.15; }
+#hist li { color: #9aa1a9; }
+#hist li.last { color: #f2f2f2; }
+#hist .hn { display: inline-block; min-width: 2.2em; color: #c9ced6; font-variant-numeric: tabular-nums; }
+#hist .ht { font-size: 0.85em; padding: 0 4px; border-radius: 3px; margin-left: 4px; }
+#hist .tA { background: #12343a; color: #9feaf3; }
+#hist .tB { background: #3a2a12; color: #ffd39a; }
+#bar { grid-column: 1 / span 2; grid-row: 3; display: flex; align-items: center; gap: 4px; padding: 5px 8px;
+  border-top: 1px solid #23252a; flex-wrap: nowrap; overflow: hidden; }
+button { min-height: 40px; background: #1a1c20; color: #e6e6e6; border: 1px solid #3a3e46; border-radius: 6px;
+  font: 500 clamp(10.5px, 0.86vw, 13px) "Segoe UI", system-ui, sans-serif; padding: 0 8px; cursor: pointer; white-space: nowrap; }
+button:hover { background: #262a31; }
+button:active { background: #30353d; }
+button:focus-visible, input:focus-visible { outline: 2px solid #6cb6ff; outline-offset: 2px; }
+button.on { background: #11353b; border-color: #22c3d6; color: #c6f6fc; }
+button.sm { padding: 0 7px; }
+.seg { display: inline-flex; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; border-left: none; }
+.seg button:focus-visible { position: relative; z-index: 1; }
+#bPlay { min-width: 8.9em; }
+@media (max-height: 700px) {
+  #ruleOther { display: none; }
+  #tbl td, #tbl th { padding: 1px 3px; line-height: 1.12; }
+}
+.sep { width: 1px; height: 28px; background: #2b2e34; margin: 0 3px; flex: none; }
+.gap { flex: 1 1 auto; min-width: 12px; }
+.lbl { color: #9aa1a9; font: italic 600 15px "Cambria Math", Cambria, serif; margin: 0 1px 0 2px; }
+.val { min-width: 16px; text-align: center; font-variant-numeric: tabular-nums; color: #ffffff; font-weight: 600; }
+#scrub { width: clamp(90px, 9vw, 170px); accent-color: #22c3d6; height: 40px; margin: 0 2px; }
+
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stageWrap">
+    <canvas id="stage" aria-label="3D view of one LLaMA-3-8B layer"></canvas>
+    <div id="tools">
+      <button id="bSpeed" title="play speed">speed 1x (s)</button>
+      <button id="bZout" title="zoom out">zoom - (-)</button>
+      <button id="bZin" title="zoom in">zoom + (+)</button>
+      <button id="bView" title="reset the camera">view (v)</button>
+    </div>
+  </div>
+  <div id="caption">rule: one LLaMA-3-8B layer, d = 4096, 32 Q heads, 8 K/V heads of 128, head n uses K/V head ceil(n/4); left out: RoPE, normalisation, FFN internals; numbers in matrices are toy values, shapes are real</div>
+  <aside id="side">
+    <div id="hdr"><span id="stepNo">10 / 21</span><span id="stepId">split</span><span id="tNow">t = 10.00</span></div>
+    <div id="title"></div>
+    <div id="ruleCur" class="rule"></div>
+    <div id="ruleOther" class="rule other"></div>
+    <table id="tbl">
+      <thead><tr><th>shape (q = <span id="qHead">4</span>)</th><th class="ca">MY-ICAE MIX</th><th class="cb">500xCompressor</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div id="ctrs">
+      <div><span class="k">score products</span><span id="cScore">0 / 32</span></div>
+      <div><span class="k">value products</span><span id="cValue">0 / 32</span></div>
+      <div><span class="k">K_m, V_m reuse</span><span>each used by 4 Q heads</span></div>
+      <div><span class="k">stored memory</span><span id="cStore"></span></div>
+      <div><span class="k">memory rows recomputed</span><span id="cRec"></span></div>
+      <div><span class="k">masked cells</span><span id="cMask"></span></div>
+    </div>
+    <div id="histWrap"><div class="hh">history (last 8 steps)</div><ol id="hist"></ol></div>
+  </aside>
+  <div id="bar">
+    <button data-act="home">home (Home)</button>
+    <button data-act="prev">prev (&lt;-)</button>
+    <button data-act="play" id="bPlay">play (space)</button>
+    <button data-act="next">next (-&gt;)</button>
+    <button data-act="end">end (End)</button>
+    <span class="sep"></span>
+    <input id="scrub" type="range" min="0" max="21" step="0.01" value="10" aria-label="time 0 to 21">
+    <button data-act="bwd" class="sm">- (,)</button>
+    <button data-act="fwd" class="sm">+ (.)</button>
+    <span class="sep"></span>
+    <span class="seg" role="group" aria-label="method (m)">
+      <button data-act="method" data-m="icae" id="bA">MY-ICAE MIX (m)</button><button data-act="method" data-m="500x" id="bB">500xCompressor (m)</button>
+    </span>
+    <span class="sep"></span>
+    <span class="lbl">q</span>
+    <button data-act="qminus" class="sm">- ([)</button>
+    <span id="qVal" class="val">4</span>
+    <button data-act="qplus" class="sm">+ (])</button>
+    <span class="sep"></span>
+    <button data-act="mem" id="bMem">memory rows only (h)</button>
+    <span class="gap"></span>
+    <button data-act="back">back (b)</button>
+    <button data-act="reset">reset (r)</button>
+  </div>
+</div>
+<script>
+'use strict';
+/* engine.js: a small Canvas 2D 3D renderer for memory_rows_through_attention.
+   Perspective camera; painter's algorithm (sort by camera depth); textured quads drawn
+   as affine tiles (setTransform + drawImage), subdivided when the perspective error on
+   screen grows; translucent boxes (back faces culled); polylines and arcs with glow;
+   billboard labels; texture cache (offscreen canvases by content key, with mip levels);
+   seeded PRNG. No WebGL, no library, no network. */
+var ENG = (function () {
+  // ---------- small vector math ----------
+  function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function mul(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function len(a) { return Math.sqrt(dot(a, a)); }
+  function norm(a) { var l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  function mix(a, b, t) { return a + (b - a) * t; }
+  function mix3(a, b, t) { return [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)]; }
+  function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+  function seg(p, a, b) { return clamp((p - a) / (b - a), 0, 1); }
+  function ease(t) { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function sm(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+  function es(p, a, b) { return ease(seg(p, a, b)); }
+  function ss(p, a, b) { return sm(seg(p, a, b)); }
+
+  // direction slerp with length lerp (used to rotate panel edges smoothly)
+  function slerpVec(a, b, t) {
+    var la = len(a), lb = len(b);
+    if (la < 1e-9 || lb < 1e-9) return mix3(a, b, t);
+    var ua = mul(a, 1 / la), ub = mul(b, 1 / lb);
+    var c = clamp(dot(ua, ub), -1, 1), ang = Math.acos(c), dir;
+    if (ang < 1e-4) dir = norm(mix3(ua, ub, t));
+    else if (Math.PI - ang < 1e-3) {
+      var ax = Math.abs(ua[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+      var perp = norm(cross(ua, ax));
+      dir = add(mul(ua, Math.cos(Math.PI * t)), mul(perp, Math.sin(Math.PI * t)));
+    } else {
+      var s = Math.sin(ang);
+      dir = add(mul(ua, Math.sin((1 - t) * ang) / s), mul(ub, Math.sin(t * ang) / s));
+    }
+    return mul(dir, mix(la, lb, t));
+  }
+
+  // ---------- frames: planar rectangles, o = top-left corner, u = full width, v = full height ----------
+  function F(o, u, v) { return { o: o, u: u, v: v }; }
+  function fat(f, s, t) {
+    return [f.o[0] + f.u[0] * s + f.v[0] * t, f.o[1] + f.u[1] * s + f.v[1] * t, f.o[2] + f.u[2] * s + f.v[2] * t];
+  }
+  function fsub(f, s0, t0, s1, t1) { return F(fat(f, s0, t0), mul(f.u, s1 - s0), mul(f.v, t1 - t0)); }
+  // interpolate two frames; the texture point piv = [s, t] moves on a straight line, edges rotate
+  function flerp(f0, f1, t, piv) {
+    if (t <= 0) return f0;
+    if (t >= 1) return f1;
+    piv = piv || [0.5, 0.5];
+    var u = slerpVec(f0.u, f1.u, t), v = slerpVec(f0.v, f1.v, t);
+    var P = mix3(fat(f0, piv[0], piv[1]), fat(f1, piv[0], piv[1]), t);
+    return F(sub(P, add(mul(u, piv[0]), mul(v, piv[1]))), u, v);
+  }
+  function front(x, yTop, z, w, h) { return F([x, yTop, z], [w, 0, 0], [0, -h, 0]); }
+  function fmove(f, d) { return F(add(f.o, d), f.u, f.v); }
+  function fscale(f, k, piv) {
+    piv = piv || [0.5, 0.5];
+    var P = fat(f, piv[0], piv[1]), u = mul(f.u, k), v = mul(f.v, k);
+    return F(sub(P, add(mul(u, piv[0]), mul(v, piv[1]))), u, v);
+  }
+  function fcorners(f) { return [f.o, add(f.o, f.u), add(add(f.o, f.u), f.v), add(f.o, f.v)]; }
+
+  // ---------- camera ----------
+  var NEAR = 0.25;
+  function view(cam, W, H) {
+    var pitch = clamp(cam.pitch, -1.45, 1.45);
+    var cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    var eye = [cam.target[0] + cam.dist * cp * sy, cam.target[1] + cam.dist * sp, cam.target[2] + cam.dist * cp * cy];
+    var fwd = norm(sub(cam.target, eye));
+    var right = norm(cross(fwd, [0, 1, 0]));
+    var up = cross(right, fwd);
+    var fov = cam.fov || 0.62;
+    var f = (H / 2) / Math.tan(fov / 2);
+    return { eye: eye, fwd: fwd, right: right, up: up, f: f, cx: W / 2, cy: H / 2, W: W, H: H, fov: fov };
+  }
+  function pr(V, p) {
+    var dx = p[0] - V.eye[0], dy = p[1] - V.eye[1], dz = p[2] - V.eye[2];
+    var z = dx * V.fwd[0] + dy * V.fwd[1] + dz * V.fwd[2];
+    var x = dx * V.right[0] + dy * V.right[1] + dz * V.right[2];
+    var y = dx * V.up[0] + dy * V.up[1] + dz * V.up[2];
+    var iz = z > 1e-6 ? 1 / z : 1e6;
+    return { x: V.cx + V.f * x * iz, y: V.cy - V.f * y * iz, z: z };
+  }
+  function depthOf(V, p) {
+    return (p[0] - V.eye[0]) * V.fwd[0] + (p[1] - V.eye[1]) * V.fwd[1] + (p[2] - V.eye[2]) * V.fwd[2];
+  }
+  // distance that fits a w x h world rectangle (facing the camera) into the view
+  function fitDist(w, h, aspect, fov) {
+    var th = Math.tan((fov || 0.62) / 2);
+    return Math.max(h / 2 / th, w / 2 / (th * aspect));
+  }
+
+  // ---------- colours ----------
+  var HEXC = {};
+  function rgb(hex) {
+    if (HEXC[hex]) return HEXC[hex];
+    var h = hex.replace('#', '');
+    var r = [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)];
+    HEXC[hex] = r;
+    return r;
+  }
+  function cmix(c1, c2, t) { return [mix(c1[0], c2[0], t), mix(c1[1], c2[1], t), mix(c1[2], c2[2], t)]; }
+  function css(c, a) {
+    var r = Math.round(clamp(c[0], 0, 255)), g = Math.round(clamp(c[1], 0, 255)), b = Math.round(clamp(c[2], 0, 255));
+    return a == null ? 'rgb(' + r + ',' + g + ',' + b + ')' : 'rgba(' + r + ',' + g + ',' + b + ',' + clamp(a, 0, 1).toFixed(3) + ')';
+  }
+  function hexa(hex, a) { return css(rgb(hex), a); }
+
+  // ---------- seeded PRNG ----------
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function hashi() {
+    var h = 2166136261 >>> 0;
+    for (var i = 0; i < arguments.length; i++) {
+      h ^= (arguments[i] | 0) + 0x9e3779b9 + (h << 6) + (h >>> 2);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+  function rnd01() { return mulberry32(hashi.apply(null, arguments))(); }
+
+  // ---------- texture cache (least recently used first out, held under a byte budget) ----------
+  var CACHE = new Map();
+  var BUDGET = 96 * 1024 * 1024;
+  var stats = { made: 0, bytes: 0 };
+  function evict() {
+    while (stats.bytes > BUDGET && CACHE.size > 1) {
+      var k = CACHE.keys().next().value, T0 = CACHE.get(k);
+      CACHE.delete(k);
+      stats.bytes -= T0.bytes;
+    }
+  }
+  function tex(key, w, h, paint) {
+    var T = CACHE.get(key);
+    if (T) { CACHE.delete(key); CACHE.set(key, T); return T; }
+    w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    paint(c.getContext('2d'), w, h);
+    T = { c: c, w: w, h: h, m: [c], key: key, bytes: w * h * 4 };
+    CACHE.set(key, T);
+    stats.made++;
+    stats.bytes += T.bytes;
+    evict();
+    return T;
+  }
+  function mip(T, lv) {
+    while (T.m.length <= lv) {
+      var prev = T.m[T.m.length - 1];
+      var w = Math.max(1, Math.round(prev.width / 2)), h = Math.max(1, Math.round(prev.height / 2));
+      var c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      var cg = c.getContext('2d');
+      cg.imageSmoothingEnabled = true;
+      cg.imageSmoothingQuality = 'high';
+      cg.drawImage(prev, 0, 0, w, h);
+      T.m.push(c);
+      T.bytes += w * h * 4;
+      if (CACHE.get(T.key) === T) { stats.bytes += w * h * 4; evict(); }
+    }
+    return T.m[lv];
+  }
+
+  // ---------- scene ----------
+  var FM = '"Cambria Math", Cambria, "Times New Roman", serif';
+  var FU = '"Segoe UI", system-ui, sans-serif';
+  function Scene(V, g, dpr) {
+    this.V = V; this.g = g; this.dpr = dpr;
+    this.it = []; this.lb = []; this.hu = [];
+  }
+  // the frame as a quad is drawn: mirrored along u when seen from behind (see drawQuad)
+  Scene.prototype.asDrawn = function (f) {
+    var nrm = cross(f.v, f.u), ctr = fat(f, 0.5, 0.5);
+    return dot(nrm, sub(this.V.eye, ctr)) < 0 ? F(add(f.o, f.u), mul(f.u, -1), f.v) : f;
+  };
+  // px per world unit at a world point (for level-of-detail choices)
+  Scene.prototype.ppu = function (p) { var z = depthOf(this.V, p); return z > NEAR ? this.V.f / z : 0; };
+  Scene.prototype.visible = function (p) {
+    var P = pr(this.V, p);
+    return P.z > NEAR && P.x > -50 && P.x < this.V.W + 50 && P.y > -50 && P.y < this.V.H + 50;
+  };
+  // textured quad: the texture sub-rect o.s0..o.s1 x o.t0..o.t1 (0..1, default all) is drawn onto frame f;
+  // o { a alpha, b depth bias (positive = drawn later), pad (overlap tiles, for opaque textures) }
+  Scene.prototype.quad = function (f, T, o) {
+    o = o || {};
+    var a = o.a == null ? 1 : o.a;
+    if (a <= 0.004 || !T) return;
+    var s0 = o.s0 || 0, t0 = o.t0 || 0, s1 = o.s1 == null ? 1 : o.s1, t1 = o.t1 == null ? 1 : o.t1;
+    if (s1 - s0 < 1e-6 || t1 - t0 < 1e-6) return;
+    var d = depthOf(this.V, fat(f, 0.5, 0.5));
+    this.it.push({ k: 1, d: d - (o.b || 0), f: f, T: T, a: a, sx: s0, sy: t0, sw: s1 - s0, sh: t1 - t0, pad: o.pad !== false, flip: o.flip, po: !!o.po });
+  };
+  // flat polygon: o { fill, stroke, lw, a, b, dash, glow }
+  Scene.prototype.poly = function (pts, o) {
+    var a = o.a == null ? 1 : o.a;
+    if (a <= 0.004) return;
+    var d = 0;
+    for (var i = 0; i < pts.length; i++) d += depthOf(this.V, pts[i]);
+    this.it.push({ k: 2, d: d / pts.length - (o.b || 0), pts: pts, o: o, a: a });
+  };
+  // polyline: o { col, lw, a, b, dash, glow, cap }
+  Scene.prototype.line = function (pts, o) {
+    var a = o.a == null ? 1 : o.a;
+    if (a <= 0.004 || pts.length < 2) return;
+    var d = 0;
+    for (var i = 0; i < pts.length; i++) d += depthOf(this.V, pts[i]);
+    this.it.push({ k: 3, d: d / pts.length - (o.b || 0), pts: pts, o: o, a: a });
+  };
+  // cubic arc from p0 to p1 lifted by vector lift; drawn up to fraction upto
+  Scene.prototype.arc = function (p0, p1, lift, o, upto) {
+    var c0 = add(p0, lift), c1 = add(p1, lift), n = 28, pts = [], u = upto == null ? 1 : upto;
+    if (u <= 0.001) return;
+    for (var i = 0; i <= n; i++) {
+      var t = (i / n) * u, m = 1 - t;
+      pts.push([
+        m * m * m * p0[0] + 3 * m * m * t * c0[0] + 3 * m * t * t * c1[0] + t * t * t * p1[0],
+        m * m * m * p0[1] + 3 * m * m * t * c0[1] + 3 * m * t * t * c1[1] + t * t * t * p1[1],
+        m * m * m * p0[2] + 3 * m * m * t * c0[2] + 3 * m * t * t * c1[2] + t * t * t * p1[2]
+      ]);
+    }
+    this.line(pts, o);
+  };
+  // translucent box, back faces culled: o { fill, edge, lw, a, b }
+  Scene.prototype.box = function (lo, hi, o) {
+    var a = o.a == null ? 1 : o.a;
+    if (a <= 0.004) return;
+    var x0 = lo[0], y0 = lo[1], z0 = lo[2], x1 = hi[0], y1 = hi[1], z1 = hi[2];
+    var fc = [
+      [[[x0, y1, z1], [x1, y1, z1], [x1, y0, z1], [x0, y0, z1]], [0, 0, 1]],
+      [[[x1, y1, z0], [x0, y1, z0], [x0, y0, z0], [x1, y0, z0]], [0, 0, -1]],
+      [[[x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [x0, y0, z0]], [-1, 0, 0]],
+      [[[x1, y1, z1], [x1, y1, z0], [x1, y0, z0], [x1, y0, z1]], [1, 0, 0]],
+      [[[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], [0, 1, 0]],
+      [[[x0, y0, z1], [x1, y0, z1], [x1, y0, z0], [x0, y0, z0]], [0, -1, 0]]
+    ];
+    var E = this.V.eye;
+    for (var i = 0; i < 6; i++) {
+      var q = fc[i][0], nn = fc[i][1];
+      var c = mul(add(add(q[0], q[1]), add(q[2], q[3])), 0.25);
+      if (dot(nn, sub(E, c)) <= 0) continue;
+      this.poly(q, { fill: o.fill, stroke: o.edge, lw: o.lw || 1, a: a, b: o.b || 0 });
+    }
+  };
+  // billboard label at a world point: o { ws world size, px fixed size, min, max, col, a, al, bl, f ('m'|'u'),
+  //   w weight, it italic, bg, dx, dy, hide (natural px below which it fades), lh line height }
+  Scene.prototype.label = function (p, text, o) {
+    var a = o.a == null ? 1 : o.a;
+    if (a <= 0.004 || !text) return;
+    this.lb.push({ p: p, t: String(text), o: o, a: a, d: depthOf(this.V, p) });
+  };
+  // screen-space text (stage overlay): x, y in css px
+  Scene.prototype.hud = function (x, y, text, o) {
+    var a = o.a == null ? 1 : o.a;
+    if (a <= 0.004 || !text) return;
+    this.hu.push({ x: x, y: y, t: String(text), o: o, a: a });
+  };
+
+  function tile(g, img, sx, sy, sw, sh, A, B, C, D, dpr, pad, bx0, by0, bx1, by1) {
+    var Ux = ((B.x - A.x) + (C.x - D.x)) / 2, Uy = ((B.y - A.y) + (C.y - D.y)) / 2;
+    var Vx = ((D.x - A.x) + (C.x - B.x)) / 2, Vy = ((D.y - A.y) + (C.y - B.y)) / 2;
+    var Ox = (A.x + B.x + C.x + D.x) / 4 - Ux / 2 - Vx / 2;
+    var Oy = (A.y + B.y + C.y + D.y) / 4 - Uy / 2 - Vy / 2;
+    var a = Ux / sw, b = Uy / sw, c = Vx / sh, d = Vy / sh;
+    if (!isFinite(a + b + c + d)) return;
+    g.setTransform(dpr * a, dpr * b, dpr * c, dpr * d, dpr * (Ox - a * sx - c * sy), dpr * (Oy - b * sx - d * sy));
+    var x0 = Math.max(bx0, sx - pad), y0 = Math.max(by0, sy - pad);
+    var x1 = Math.min(bx1, sx + sw + pad), y1 = Math.min(by1, sy + sh + pad);
+    if (x1 - x0 <= 0 || y1 - y0 <= 0) return;
+    g.drawImage(img, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+  }
+
+  function drawQuad(S, q) {
+    var V = S.V, g = S.g, f = q.f;
+    // two-sided like a printed card: seen from behind, mirror along u so the content still reads left to right
+    // (u runs right and v runs down the texture, so the printed side faces along v x u)
+    if (q.flip !== false) {
+      var nrm = cross(f.v, f.u), ctr = fat(f, 0.5, 0.5);
+      if (dot(nrm, sub(V.eye, ctr)) < 0) f = F(add(f.o, f.u), mul(f.u, -1), f.v);
+    }
+    var P0 = pr(V, f.o), P1 = pr(V, add(f.o, f.u)), P2 = pr(V, add(add(f.o, f.u), f.v)), P3 = pr(V, add(f.o, f.v));
+    var nb = (P0.z < NEAR ? 1 : 0) + (P1.z < NEAR ? 1 : 0) + (P2.z < NEAR ? 1 : 0) + (P3.z < NEAR ? 1 : 0);
+    if (nb === 4) return;
+    if (nb === 0) {
+      var mnx = Math.min(P0.x, P1.x, P2.x, P3.x), mxx = Math.max(P0.x, P1.x, P2.x, P3.x);
+      var mny = Math.min(P0.y, P1.y, P2.y, P3.y), mxy = Math.max(P0.y, P1.y, P2.y, P3.y);
+      if (mxx < -2 || mnx > V.W + 2 || mxy < -2 || mny > V.H + 2) return;
+    }
+    var err = nb ? 200 : Math.hypot(P0.x + P2.x - P1.x - P3.x, P0.y + P2.y - P1.y - P3.y) / 2;
+    var n = err < 0.5 ? 1 : Math.min(18, Math.ceil(Math.sqrt(err / 0.5)));
+    var T = q.T;
+    var wpx = Math.max(Math.hypot(P1.x - P0.x, P1.y - P0.y), Math.hypot(P2.x - P3.x, P2.y - P3.y));
+    var hpx = Math.max(Math.hypot(P3.x - P0.x, P3.y - P0.y), Math.hypot(P2.x - P1.x, P2.y - P1.y));
+    // texture px to device px (the projection is in css px; the canvas holds dpr device px per css px)
+    var scale = Math.max(wpx / (q.sw * T.w), hpx / (q.sh * T.h)) * S.dpr;
+    var lv = 0;
+    if (T.w >= 64 || T.h >= 64) while (scale * (1 << lv) < 0.55 && lv < 5) lv++;
+    var img = lv ? mip(T, lv) : T.c;
+    var kx = img.width / T.w, ky = img.height / T.h;
+    var X0 = q.sx * T.w * kx, Y0 = q.sy * T.h * ky, SW = q.sw * T.w * kx, SH = q.sh * T.h * ky;
+    var sl = Math.max(scale / Math.max(kx, 1e-6), 1e-3);
+    var pad = q.pad ? Math.min(1.2, 0.8 / sl) : 0;
+    g.globalAlpha = clamp(q.a, 0, 1);
+    var grid = [], i, j;
+    for (j = 0; j <= n; j++) for (i = 0; i <= n; i++) {
+      grid.push(n === 1 ? [P0, P1, P3, P2][j * 2 + i] : pr(V, fat(f, i / n, j / n)));
+    }
+    for (j = 0; j < n; j++) for (i = 0; i < n; i++) {
+      var A = grid[j * (n + 1) + i], B = grid[j * (n + 1) + i + 1], D = grid[(j + 1) * (n + 1) + i], C = grid[(j + 1) * (n + 1) + i + 1];
+      if (A.z < NEAR || B.z < NEAR || C.z < NEAR || D.z < NEAR) continue;
+      if (q.po) tile(g, img, X0 + SW * i / n, Y0 + SH * j / n, SW / n, SH / n, A, B, C, D, S.dpr, pad, 0, 0, img.width, img.height);
+      else tile(g, img, X0 + SW * i / n, Y0 + SH * j / n, SW / n, SH / n, A, B, C, D, S.dpr, pad, X0, Y0, X0 + SW, Y0 + SH);
+    }
+  }
+
+  function pathPts(S, pts, close) {
+    var V = S.V, g = S.g, P, i, any = false;
+    g.beginPath();
+    for (i = 0; i < pts.length; i++) {
+      P = pr(V, pts[i]);
+      if (P.z < NEAR) { any = true; continue; }
+      if (i === 0 || any) { g.moveTo(P.x, P.y); any = false; } else g.lineTo(P.x, P.y);
+    }
+    if (close) g.closePath();
+  }
+  function drawPoly(S, it) {
+    var g = S.g, o = it.o;
+    for (var i = 0; i < it.pts.length; i++) if (pr(S.V, it.pts[i]).z < NEAR) return;
+    pathPts(S, it.pts, true);
+    g.globalAlpha = clamp(it.a, 0, 1);
+    if (o.fill) { g.fillStyle = o.fill; g.fill(); }
+    if (o.stroke) {
+      g.lineWidth = o.lw || 1; g.strokeStyle = o.stroke;
+      g.setLineDash(o.dash || []);
+      if (o.glow) { g.shadowColor = o.stroke; g.shadowBlur = o.glow; }
+      g.stroke();
+      g.shadowBlur = 0; g.setLineDash([]);
+    }
+  }
+  function drawLine(S, it) {
+    var g = S.g, o = it.o;
+    pathPts(S, it.pts, false);
+    g.globalAlpha = clamp(it.a, 0, 1);
+    g.lineWidth = o.lw || 1.5; g.strokeStyle = o.col || '#fff';
+    g.lineCap = o.cap || 'round'; g.lineJoin = 'round';
+    g.setLineDash(o.dash || []);
+    if (o.glow) { g.shadowColor = o.gcol || o.col || '#fff'; g.shadowBlur = o.glow; }
+    g.stroke();
+    if (o.glow && o.core) { g.shadowBlur = 0; g.lineWidth = Math.max(0.8, (o.lw || 1.5) * 0.45); g.strokeStyle = o.core; g.stroke(); }
+    g.shadowBlur = 0; g.setLineDash([]);
+  }
+
+  function font(o, px) {
+    return (o.it ? 'italic ' : '') + (o.w || 400) + ' ' + px.toFixed(1) + 'px ' + (o.f === 'u' ? FU : FM);
+  }
+  function drawText(g, x, y, text, o, px, a) {
+    var lines = text.split('\n'), lh = px * (o.lh || 1.18);
+    g.font = font(o, px);
+    g.textAlign = o.al || 'left';
+    var bl = o.bl || 'bottom';
+    g.textBaseline = 'alphabetic';
+    var asc = px * 0.78, desc = px * 0.24;
+    var total = lh * (lines.length - 1) + asc + desc;
+    var top;
+    if (bl === 'bottom') top = y - total; else if (bl === 'middle') top = y - total / 2; else top = y;
+    if (o.bg) {
+      var w = 0, i;
+      for (i = 0; i < lines.length; i++) w = Math.max(w, g.measureText(lines[i]).width);
+      var x0 = o.al === 'center' ? x - w / 2 : (o.al === 'right' ? x - w : x);
+      g.globalAlpha = a * (o.bga == null ? 0.78 : o.bga);
+      g.fillStyle = o.bg;
+      var padx = px * 0.35, pady = px * 0.2;
+      g.fillRect(x0 - padx, top - pady, w + 2 * padx, total + 2 * pady);
+      if (o.bgs) { g.strokeStyle = o.bgs; g.lineWidth = 1; g.strokeRect(x0 - padx, top - pady, w + 2 * padx, total + 2 * pady); }
+    }
+    g.globalAlpha = a;
+    g.fillStyle = o.col || '#eee';
+    if (o.sh !== false) { g.shadowColor = 'rgba(0,0,0,0.9)'; g.shadowBlur = Math.min(6, px * 0.35); }
+    for (var k = 0; k < lines.length; k++) g.fillText(lines[k], x, top + asc + k * lh);
+    g.shadowBlur = 0;
+  }
+
+  Scene.prototype.flush = function () {
+    var g = this.g, dpr = this.dpr, V = this.V, i, it;
+    this.it.sort(function (a, b) { return b.d - a.d; });
+    for (i = 0; i < this.it.length; i++) {
+      it = this.it[i];
+      if (it.k === 1) drawQuad(this, it);
+      else {
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (it.k === 2) drawPoly(this, it); else drawLine(this, it);
+      }
+    }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.lb.sort(function (a, b) { return b.d - a.d; });
+    for (i = 0; i < this.lb.length; i++) {
+      it = this.lb[i];
+      var P = pr(V, it.p);
+      if (P.z < NEAR) continue;
+      var o = it.o, px;
+      if (o.px) px = o.px;
+      else {
+        var nat = (o.ws || 0.4) * V.f / P.z;
+        px = clamp(nat, o.min || 10, o.max || 22);
+        if (o.hide && nat < o.hide) { var fa = nat / o.hide; if (fa < 0.55) continue; it.a *= (fa - 0.55) / 0.45; }
+      }
+      drawText(g, P.x + (o.dx || 0), P.y + (o.dy || 0), it.t, o, px, clamp(it.a, 0, 1));
+    }
+    for (i = 0; i < this.hu.length; i++) {
+      it = this.hu[i];
+      drawText(g, it.x, it.y, it.t, it.o, it.o.px || 14, clamp(it.a, 0, 1));
+    }
+    g.globalAlpha = 1;
+  };
+
+  return {
+    add: add, sub: sub, mul: mul, dot: dot, cross: cross, len: len, norm: norm, mix: mix, mix3: mix3,
+    clamp: clamp, seg: seg, ease: ease, sm: sm, es: es, ss: ss, slerpVec: slerpVec,
+    F: F, fat: fat, fsub: fsub, flerp: flerp, front: front, fmove: fmove, fscale: fscale, fcorners: fcorners,
+    view: view, pr: pr, depthOf: depthOf, fitDist: fitDist, NEAR: NEAR,
+    rgb: rgb, cmix: cmix, css: css, hexa: hexa,
+    mulberry32: mulberry32, hashi: hashi, rnd01: rnd01,
+    tex: tex, mip: mip, stats: stats, CACHE: CACHE,
+    Scene: Scene, FM: FM, FU: FU
+  };
+})();
+
+'use strict';
+/* story.js: layout constants, toy numbers, matrix and matmul-cube helpers, and the 21 STEPS.
+   Every step: id, title, rule, cam(c, aspect), draw(S, c) with c = {method, q, p, memOnly}.
+   The scene is a pure function of (method, q, t, memOnly): nothing accumulates between frames. */
+var STORY = (function () {
+  var E = ENG, add = E.add, sub = E.sub, mul = E.mul;
+  var RH = 0.24, BW = 0.30, SC = 0.24, HD = 1.5, MEM = 16;
+  var PAL = { Q: '#f0883e', K: '#e3c04a', V: '#3fb27f', S: '#f2777a', C: '#4f8fe8', M: '#22c3d6', T: '#c9ced6',
+    W: '#8b7cf6', O: '#c9ced6', KM: '#e3c04a', VM: '#3fb27f', WH: '#f4f4f4' };
+  var BGC = [11, 11, 11];
+  var SQ = Math.sqrt(128);
+
+  // ---------- upper-row layout (x positions) ----------
+  var XX = 0, QX = 12, KX = 32, VX = 40;
+  function qx(n) { return QX + (n - 1) * 0.45 + Math.floor((n - 1) / 4) * 0.45; }
+  function kx(m) { return KX + (m - 1) * 0.6; }
+  function vx(m) { return VX + (m - 1) * 0.6; }
+
+  // ---------- derived numbers for a context ----------
+  function mk(c) {
+    c.A = c.method !== '500x';
+    c.R = c.A ? MEM + c.q : c.q;          // rows of X, Q, scores, context
+    c.r0 = c.A ? 0 : MEM;                 // global index of the first of those rows
+    c.KR = MEM + c.q;                     // rows of K, V (B: 16 stored + q computed)
+    c.yX = -c.r0 * RH;                    // top y of X, Q, context
+    c.hX = c.R * RH;
+    c.hK = c.KR * RH;
+    c.yQ = -MEM * RH;                     // top y of the question rows
+    c.gW = c.KR * SC; c.gH = c.R * RH;    // score matrix width and height
+    c.gXS = c.gW + 1.9; c.gYS = c.gH + 2.8;
+    c.gx0 = 1.5; c.gKTop = -8.6; c.gY0 = c.gKTop - c.hK - 2.7;
+    c.dm = function (isMem) { return (!c.memOnly || isMem) ? 1 : 0.15; };
+    return c;
+  }
+  function colX(c, m) { return c.gx0 + (m - 1) * c.gXS; }
+  function rowY(c, r) { return c.gY0 - r * c.gYS; }
+  function cell(c, n) { var m = Math.ceil(n / 4), r = (n - 1) % 4; return { m: m, r: r, x: colX(c, m), y: rowY(c, r) }; }
+  function gridRight(c) { return colX(c, 8) + c.gW; }
+  function gridBottom(c) { return rowY(c, 3) - c.gH; }
+
+  // ---------- toy numbers (seeded; shapes are real, numbers are not) ----------
+  var TOY = {};
+  function toy(kind, h, r, salt) {
+    salt = salt || 0;
+    var key = kind + h + '_' + r + '_' + salt, v = TOY[key];
+    if (v) return v;
+    var R = E.mulberry32(E.hashi(kind.charCodeAt(0), h, r, 77 + salt));
+    v = new Float64Array(128);
+    for (var i = 0; i < 128; i++) v[i] = Math.round((R() * 3.2 - 1.6) * 100) / 100;
+    TOY[key] = v;
+    return v;
+  }
+  // memory rows 1..16 of K and V differ between the methods (MY-ICAE MIX computes them from emb_pref in the
+  // decoder, 500xCompressor reads them from the encoder's store); the question rows are the same at layer 1
+  function msalt(c, r) { return (r < MEM && !c.A) ? 500 : 0; }
+  function toyK(c, h, r) { return toy('k', h, r, msalt(c, r)); }
+  function toyV(c, h, r) { return toy('v', h, r, msalt(c, r)); }
+  var SCO = {};
+  function rawScore(c, n, r, j) {
+    var s = msalt(c, j), key = n + '_' + r + '_' + j + '_' + s, v = SCO[key];
+    if (v == null) {
+      var a = toy('q', n, r), b = toy('k', Math.ceil(n / 4), j, s);
+      v = 0;
+      for (var i = 0; i < 128; i++) v += a[i] * b[i];
+      SCO[key] = v;
+    }
+    return v;
+  }
+  var PRB = {};
+  function probRow(c, n, r, KR) {
+    var key = n + '_' + r + '_' + KR + '_' + (c.A ? 'A' : 'B'), v = PRB[key];
+    if (v) return v;
+    var m = -1e9, j, s = 0;
+    v = new Float64Array(KR);
+    for (j = 0; j < KR && j <= r; j++) m = Math.max(m, rawScore(c, n, r, j) / SQ);
+    for (j = 0; j < KR; j++) { v[j] = j <= r ? Math.exp(rawScore(c, n, r, j) / SQ - m) : 0; s += v[j]; }
+    for (j = 0; j < KR; j++) v[j] /= s;
+    PRB[key] = v;
+    return v;
+  }
+  function f2(x) { var s = (Math.round(x * 100) / 100).toFixed(2); return s === '-0.00' ? '0.00' : s; }
+  function vecText(v, n) { return '[' + f2(v[0]) + ', ' + f2(v[1]) + ', ..., ' + f2(v[n - 1]) + ']'; }
+
+  // ---------- texture painters ----------
+  var BORDERED = { Q: 1, K: 1, V: 1, C: 1, KM: 1, VM: 1 };
+  // block matrix: global rows r0..r0+rows-1 (the first memRows of them are memory rows), cols blocks of 128
+  function paintBlocks(g, kind, r0, rows, memRows, cols, seed, st, cw, ch, dimMode) {
+    var base = E.rgb(PAL[kind] || PAL.T), cy = E.rgb(PAL.M);
+    var gap = Math.max(1, Math.round(cw * 0.12));
+    if (st !== 'empty') { g.fillStyle = 'rgba(12,12,14,0.94)'; g.fillRect(0, 0, cols * cw, rows * ch); }
+    for (var r = 0; r < rows; r++) {
+      var isMem = r < memRows, dk = (dimMode && !isMem) ? 0.15 : 1;
+      var fc = isMem ? cy : base;
+      for (var k = 0; k < cols; k++) {
+        var x = k * cw + gap / 2, y = r * ch + gap / 2, w = cw - gap, h = ch - gap;
+        if (st === 'empty') {
+          g.fillStyle = E.css(isMem ? cy : base, 0.05 * dk);
+          g.fillRect(x, y, w, h);
+          g.strokeStyle = E.css(isMem ? cy : base, 0.42 * dk);
+          g.lineWidth = Math.max(1, cw / 15);
+          g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+          continue;
+        }
+        var u = E.rnd01(seed, r0 + r, k), b = 0.34 + 0.6 * u;
+        g.fillStyle = E.css(E.cmix(BGC, [fc[0] * b, fc[1] * b, fc[2] * b], dk));
+        g.fillRect(x, y, w, h);
+        if (isMem && BORDERED[kind]) {
+          var lw = Math.max(1, Math.round(cw * 0.14));
+          g.strokeStyle = E.css(E.cmix(BGC, base, dk));
+          g.lineWidth = lw;
+          g.strokeRect(x + lw / 2, y + lw / 2, w - lw, h - lw);
+        }
+      }
+    }
+  }
+  function tBlock(c, kind, r0, rows, memRows, cols, seed, st, lod) {
+    var cw = (kind === 'W' ? 12 : 15) << lod, ch = 12 << lod;
+    while (cols * cw > 2048 && lod > 0) { lod--; cw = (kind === 'W' ? 12 : 15) << lod; ch = 12 << lod; }
+    var dimMode = c.memOnly ? 1 : 0;
+    var key = ['B', kind, r0, rows, memRows, cols, seed, st, lod, dimMode].join('|');
+    return E.tex(key, cols * cw, rows * ch, function (g) { paintBlocks(g, kind, r0, rows, memRows, cols, seed, st, cw, ch, dimMode); });
+  }
+  // score matrix of head n: rows global r0..r0+R-1, cols 0..KR-1; st raw | mask | soft | empty
+  function paintScores(g, c, n, r0, R, KR, st, cs, dimMode) {
+    var pink = E.rgb(PAL.S), cy = E.rgb(PAL.M), gap = Math.max(1, Math.round(cs * 0.1));
+    var showNum = cs >= 28, fpx = Math.round(cs * 0.31);
+    if (st !== 'empty') { g.fillStyle = 'rgba(12,12,14,0.94)'; g.fillRect(0, 0, KR * cs, R * cs); }
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '400 ' + fpx + 'px ' + E.FU;
+    for (var i = 0; i < R; i++) {
+      var r = r0 + i, pr = st === 'soft' ? probRow(c, n, r, KR) : null, pmax = 0, j;
+      if (pr) for (j = 0; j < KR; j++) pmax = Math.max(pmax, pr[j]);
+      for (j = 0; j < KR; j++) {
+        var isMem = r < MEM || j < MEM, dk = (dimMode && !isMem) ? 0.15 : 1;
+        var x = j * cs + gap / 2, y = i * cs + gap / 2, w = cs - gap, h = cs - gap;
+        var base = (isMem && (st === 'mask' || st === 'soft')) ? E.cmix(pink, cy, 0.24) : pink;
+        if (st === 'empty') {
+          g.fillStyle = E.css(base, 0.05 * dk); g.fillRect(x, y, w, h);
+          g.strokeStyle = E.css(base, 0.4 * dk); g.lineWidth = Math.max(1, cs / 12);
+          g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+          continue;
+        }
+        var vis = j <= r, s = rawScore(c, n, r, j) / SQ, b, txt = '';
+        if ((st === 'mask' || st === 'soft') && !vis) {
+          g.fillStyle = '#000'; g.fillRect(x, y, w, h);
+          g.strokeStyle = E.css([60, 60, 66], dk); g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+          if (cs >= 20 && st === 'mask') {
+            g.fillStyle = E.css([165, 165, 175], dk);
+            g.font = '400 ' + Math.max(7, Math.round(cs * 0.4)) + 'px ' + E.FU;
+            g.fillText('-inf', x + w / 2, y + h / 2 + 0.5);
+          }
+          continue;
+        }
+        if (st === 'soft') { var pp = pr[j] / (pmax || 1); b = 0.1 + 0.9 * Math.pow(pp, 0.6); txt = f2(pr[j]); }
+        else { b = 0.22 + 0.78 / (1 + Math.exp(-1.5 * s)); txt = st === 'raw' ? (Math.round(rawScore(c, n, r, j) * 10) / 10).toFixed(1) : f2(s); }
+        g.fillStyle = E.css(E.cmix(BGC, [base[0] * b, base[1] * b, base[2] * b], dk));
+        g.fillRect(x, y, w, h);
+        if (showNum) {
+          g.font = '400 ' + fpx + 'px ' + E.FU;
+          g.fillStyle = b > 0.62 ? 'rgba(10,10,10,' + (0.9 * dk) + ')' : 'rgba(240,240,240,' + (0.9 * dk) + ')';
+          g.fillText(txt, x + w / 2, y + h / 2 + 0.5);
+        }
+      }
+    }
+  }
+  function tScore(c, n, st, lod) {
+    var cs = 10 << lod;
+    var dimMode = c.memOnly ? 1 : 0;
+    var key = ['S', c.A ? 'A' : 'B', n, c.r0, c.R, c.KR, st, lod, dimMode].join('|');
+    return E.tex(key, c.KR * cs, c.R * cs, function (g) { paintScores(g, c, n, c.r0, c.R, c.KR, st, cs, dimMode); });
+  }
+  function tSolid(hex) {
+    return E.tex('solid|' + hex, 4, 4, function (g, w, h) { g.fillStyle = hex; g.fillRect(0, 0, w, h); });
+  }
+  function lodAt(S, p, cellWorld, hi) {
+    var px = S.ppu(p) * cellWorld * S.dpr;   // device px, so a 125-200 % display gets sharper cells
+    return px > (hi || 34) ? 2 : (px > 16 ? 1 : 0);
+  }
+
+  // ---------- matrices made of stacked row parts ----------
+  // part: { kind, r0, n, mem (memory rows at its top), cols, seed }
+  function part(kind, r0, n, mem, cols, seed) { return { kind: kind, r0: r0, n: n, mem: mem, cols: cols, seed: seed }; }
+  function mat(parts) {
+    var n = 0;
+    parts.forEach(function (p) { n += p.n; });
+    return { parts: parts, rows: n, cols: parts[0].cols };
+  }
+  // draw columns [c0, c1) and rows [ra, rb) of matrix M into frame f (f spans exactly that region)
+  function drawMat(S, c, M, f, o) {
+    o = o || {};
+    var a = o.a == null ? 1 : o.a;
+    if (a <= 0.004) return;
+    var c0 = o.c0 || 0, c1 = o.c1 == null ? M.cols : o.c1, ra = o.ra || 0, rb = o.rb == null ? M.rows : o.rb;
+    var st = o.st || 'full', y = 0;
+    var mid = E.fat(f, 0.5, 0.5);
+    var cellW = E.len(f.u) / Math.max(1e-6, (c1 - c0));
+    var lod = o.lod == null ? lodAt(S, mid, cellW) : o.lod;
+    for (var i = 0; i < M.parts.length; i++) {
+      var P = M.parts[i], pa = y, pb = y + P.n;
+      y = pb;
+      var lo = Math.max(pa, ra), hi = Math.min(pb, rb);
+      if (hi <= lo) continue;
+      var T = tBlock(c, P.kind, P.r0, P.n, P.mem, P.cols, P.seed, st, lod);
+      var sf = E.fsub(f, 0, (lo - ra) / (rb - ra), 1, (hi - ra) / (rb - ra));
+      var isMemPart = P.mem > 0;
+      S.quad(sf, T, { a: a * (o.dimWhole ? c.dm(isMemPart) : 1), b: o.b || 0, s0: c0 / M.cols, s1: c1 / M.cols,
+        t0: (lo - pa) / P.n, t1: (hi - pa) / P.n, pad: st !== 'empty', po: st !== 'empty', flip: o.flip });
+    }
+  }
+  // sweep fill (row by row) of matrix M into frame f, progress s
+  function sweepMat(S, c, M, f, s, o) {
+    if (s <= 0) return;
+    o = o || {};
+    var nR = M.rows, nC = M.cols, cells = s * nR * nC, full = Math.min(nR, Math.floor(cells / nC));
+    var partc = Math.ceil((cells - full * nC) - 1e-9);
+    if (full > 0) drawMat(S, c, M, E.fsub(f, 0, 0, 1, full / nR), { a: o.a, b: (o.b || 0) + 0.01, ra: 0, rb: full, lod: o.lod, flip: o.flip });
+    if (full < nR && partc > 0) {
+      drawMat(S, c, M, E.fsub(f, 0, full / nR, partc / nC, (full + 1) / nR),
+        { a: o.a, b: (o.b || 0) + 0.01, ra: full, rb: full + 1, c0: 0, c1: partc, lod: o.lod, flip: o.flip });
+    }
+  }
+
+  // ---------- small drawing helpers ----------
+  function brackets(S, f, a, b) {
+    if (a <= 0.004) return;
+    var un = E.norm(f.u), vn = E.norm(f.v), e = 0.1, w = 0.13;
+    var TL = f.o, BL = E.fat(f, 0, 1), TR = E.fat(f, 1, 0), BR = E.fat(f, 1, 1);
+    var L0 = add(TL, add(mul(un, -e), mul(vn, -e * 0.7))), L1 = add(BL, add(mul(un, -e), mul(vn, e * 0.7)));
+    var R0 = add(TR, add(mul(un, e), mul(vn, -e * 0.7))), R1 = add(BR, add(mul(un, e), mul(vn, e * 0.7)));
+    var st = { col: 'rgba(245,245,245,0.9)', lw: 1.3, a: a, b: (b || 0) + 0.02, cap: 'butt' };
+    S.line([add(L0, mul(un, w)), L0, L1, add(L1, mul(un, w))], st);
+    S.line([add(R0, mul(un, -w)), R0, R1, add(R1, mul(un, -w))], st);
+  }
+  function outline(S, f, col, a, lw, glow, b, dash) {
+    if (a <= 0.004) return;
+    var P = E.fcorners(f);
+    S.line([P[0], P[1], P[2], P[3], P[0]], { col: col, lw: lw || 1.4, a: a, glow: glow || 0, b: b == null ? 0.04 : b, dash: dash, cap: 'butt' });
+  }
+  // cyan bars outside a score matrix: the 16 memory columns (top edge) and, for MY-ICAE MIX, the 16 memory rows (left edge)
+  function memBands(S, c, f, a, glow) {
+    if (a <= 0.004) return;
+    var un = E.norm(f.u), vn = E.norm(f.v), off = 0.085;
+    var st = { col: PAL.M, lw: 3, a: a, glow: glow || 0, b: 0.05, cap: 'butt' };
+    S.line([add(f.o, mul(vn, -off)), add(E.fat(f, MEM / c.KR, 0), mul(vn, -off))], st);
+    if (c.A) S.line([add(f.o, mul(un, -off)), add(E.fat(f, 0, MEM / c.R), mul(un, -off))], st);
+  }
+  var MEMO = false;   // memory rows only: labels and lines of things that hold no memory dim too
+  // label options: o.mem marks a label of something that holds memory rows (it stays lit in memory mode);
+  // o.px fixes the size; otherwise the size follows the world size ws, clamped to [min, max] px
+  function lab(S, p, text, col, o) {
+    o = o || {};
+    var a = (o.a == null ? 1 : o.a) * (MEMO && col !== PAL.M && !o.mem ? 0.3 : 1);
+    if (a <= 0.004) return;
+    var mn = o.min || 12.5;
+    S.label(p, text, { ws: o.ws || 0.42, px: o.px, min: mn, max: Math.max(mn, o.max || 19), col: col || PAL.WH, a: a,
+      al: o.al || 'left', bl: o.bl || 'bottom', hide: o.hide, dx: o.dx, dy: o.dy, w: o.w, it: o.it, bg: o.bg, f: o.f, lh: o.lh });
+  }
+  function above(f, d) { return add(f.o, mul(E.norm(f.v), -(d == null ? 0.22 : d))); }
+  function wire(S, x0, yTop, z0, w, h, d, a, col) {
+    if (MEMO) a *= 0.2;
+    if (a <= 0.004) return;
+    var x1 = x0 + w, y0 = yTop - h, z1 = z0 - d;
+    var P = [[x0, y0, z1], [x1, y0, z1], [x1, yTop, z1], [x0, yTop, z1], [x0, y0, z0], [x1, y0, z0], [x1, yTop, z0], [x0, yTop, z0]];
+    var Ed = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+    for (var i = 0; i < Ed.length; i++) S.line([P[Ed[i][0]], P[Ed[i][1]]], { col: col || 'rgba(255,255,255,0.32)', lw: 1, a: a, cap: 'butt' });
+  }
+  // the three faces of a matmul cube C = A @ B: front C at z0, A on the left face, B on the top face.
+  // The shared index k runs the same way on both input faces: column k of A and row k of B sit at the
+  // same depth (index 1 at the back, the last index at the front). A prints outward (to -x), B prints
+  // upward, B's columns line up with C's columns. Quads on cube faces are drawn with flip: false, so
+  // orbiting the camera never mirrors a face's content against the other faces.
+  function cube(x0, yTop, z0, w, h, d) {
+    return {
+      A: E.F([x0, yTop, z0 - d], [0, 0, d], [0, -h, 0]),
+      B: E.F([x0, yTop, z0 - d], [w, 0, 0], [0, 0, d]),
+      C: E.front(x0, yTop, z0, w, h),
+      x0: x0, yTop: yTop, z0: z0, w: w, h: h, d: d
+    };
+  }
+  // K^T on a top face: texture rows (keys) run along x like C's columns, the 128 numbers along depth like A's columns
+  function topT(cf) { return E.F(cf.B.o, cf.A.u, cf.B.u); }
+  // one dot product inside a cube: row i of A, column j of B, beam along depth, cell (i, j) of C.
+  // sub (optional) narrows column j to one of its sub numbers (a block of 128 columns -> one column).
+  // The beam and its ribs are inside the cube, behind the opaque A face: they are drawn on top (x-ray).
+  function dotDemo(S, cf, i, nI, j, nJ, s, col, aTop, sub) {
+    if (s <= 0) return;
+    var hl = tSolid('#ffffff');
+    var jc0 = j / nJ, jc1 = (j + 1) / nJ;
+    if (sub) { jc0 = (j + sub[1] / sub[0]) / nJ; jc1 = (j + (sub[1] + 1) / sub[0]) / nJ; }
+    var aRow = E.fsub(cf.A, 0, i / nI, 1, (i + 1) / nI);
+    var bCol = aTop || E.fsub(cf.B, jc0, 0, jc1, 1);
+    var a1 = E.ss(s, 0, 0.2);
+    S.quad(aRow, hl, { a: 0.42 * a1, b: 0.08, pad: false });
+    S.quad(bCol, hl, { a: 0.42 * a1, b: 0.08, pad: false });
+    outline(S, aRow, '#ffffff', a1, 1.5, 8, 0.09);
+    outline(S, bCol, '#ffffff', a1, 1.5, 8, 0.09);
+    if (sub) {   // the block of 128 that holds column j, lit faintly around the one column
+      var blk = E.fsub(cf.B, j / nJ, 0, (j + 1) / nJ, 1);
+      S.quad(blk, hl, { a: 0.14 * a1, b: 0.07, pad: false });
+      outline(S, blk, '#ffffff', 0.35 * a1, 1, 0, 0.075, [3, 3]);
+    }
+    var pF = E.fat(cf.C, (jc0 + jc1) / 2, (i + 0.5) / nI), dv = [0, 0, -cf.d], pB = add(pF, dv);
+    var g = E.ss(s, 0.18, 0.72);
+    if (g > 0) {
+      S.line([pB, E.mix3(pB, pF, g)], { col: '#ffffff', lw: 2.4, glow: 16, gcol: col, a: 1, b: 80 });
+      var nr = 10;
+      for (var k = 0; k < nr; k++) {
+        var tk = (k + 0.5) / nr;
+        if (1 - tk > g) continue;
+        var pz = add(pB, mul(dv, -(1 - tk)));
+        var onA = [cf.x0, pz[1], pz[2]], onB = [pz[0], cf.yTop, pz[2]];
+        S.line([onA, pz], { col: col, lw: 1, a: 0.55 * a1, b: 79 });
+        S.line([onB, pz], { col: col, lw: 1, a: 0.55 * a1, b: 79 });
+      }
+    }
+    var cl = E.ss(s, 0.68, 0.86);
+    if (cl > 0) {
+      var cf1 = E.fsub(cf.C, jc0, i / nI, jc1, (i + 1) / nI);
+      if (sub) {
+        var cb = E.fsub(cf.C, j / nJ, i / nI, (j + 1) / nJ, (i + 1) / nI);
+        S.quad(cb, tSolid(col), { a: 0.3 * cl, b: 0.11, pad: false });
+        outline(S, cb, col, 0.6 * cl, 1, 0, 0.115, [3, 3]);
+      }
+      S.quad(cf1, tSolid(col), { a: cl, b: 0.12, pad: false });
+      outline(S, cf1, '#ffffff', cl, sub ? 2 : 1.6, 10, 0.13);
+    }
+  }
+  function sweepTex(S, f, T, nR, nC, s, a, b, flip) {
+    if (s <= 0 || a <= 0.004) return;
+    var cells = s * nR * nC, full = Math.min(nR, Math.floor(cells / nC)), pc = Math.ceil(cells - full * nC - 1e-9);
+    if (full > 0) S.quad(E.fsub(f, 0, 0, 1, full / nR), T, { a: a, b: b, t1: full / nR, flip: flip });
+    if (full < nR && pc > 0) S.quad(E.fsub(f, 0, full / nR, pc / nC, (full + 1) / nR), T,
+      { a: a, b: b, s1: pc / nC, t0: full / nR, t1: (full + 1) / nR, pad: false, flip: flip });
+  }
+  function hudLines(S, lines, a, y0) {
+    if (a <= 0.004) return;
+    var y = y0 == null ? S.V.H - 12 : y0;
+    for (var i = lines.length - 1; i >= 0; i--) {
+      var L = lines[i], px = L[2] || 14;
+      S.hud(14, y, L[0], { px: px, col: L[1] || '#eeeeee', a: a, bl: 'bottom', bg: '#0b0b0b', bga: 0.86, f: L[3] || 'm' });
+      y -= px * 1.5;
+    }
+  }
+  function ab(T, a0, a1, b0, b1) { return E.ss(T, a0, a1) * (1 - E.ss(T, b0, b1)); }
+
+  // ===================== matrices of a context =====================
+  function MXm() { return mat([part('X', 0, 16, 16, 32, 21)]); }
+  function MXq(c) { return mat([part('X', 16, c.q, 0, 32, 1)]); }
+  function MX(c) { return c.A ? mat([part('X', 0, 16, 16, 32, 21), part('X', 16, c.q, 0, 32, 1)]) : MXq(c); }
+  function MQ(c) { return c.A ? mat([part('Q', 0, c.R, 16, 32, 2)]) : mat([part('Q', 16, c.q, 0, 32, 2)]); }
+  function MK(c, dock) {
+    if (c.A) return mat([part('K', 0, c.KR, 16, 8, 3)]);
+    return dock ? mat([part('KM', 0, 16, 16, 8, 100), part('K', 16, c.q, 0, 8, 3)]) : mat([part('K', 16, c.q, 0, 8, 3)]);
+  }
+  function MV(c, dock) {
+    if (c.A) return mat([part('V', 0, c.KR, 16, 8, 4)]);
+    return dock ? mat([part('VM', 0, 16, 16, 8, 200), part('V', 16, c.q, 0, 8, 4)]) : mat([part('V', 16, c.q, 0, 8, 4)]);
+  }
+  function MC(c) { return c.A ? mat([part('C', 0, c.R, 16, 32, 5)]) : mat([part('C', 16, c.q, 0, 32, 5)]); }
+  function MO(c, seed) { return c.A ? mat([part('X', 0, c.R, 16, 32, seed)]) : mat([part('X', 16, c.q, 0, 32, seed)]); }
+  function MW(cols, seed) { return mat([part('W', 0, 32, 0, cols, seed)]); }
+  function MKM(i) { return mat([part('KM', 0, 16, 16, 8, 100 + i)]); }
+  function MVM(i) { return mat([part('VM', 0, 16, 16, 8, 200 + i)]); }
+
+  function RS(c) { return c.A ? '16+q' : 'q'; }
+  function shp(sym, num, cols) { return '(' + sym + ', ' + cols + ') = (' + num + ', ' + cols + ')'; }
+  function shp2(s1, n1, s2, n2) { return '(' + s1 + ', ' + s2 + ') = (' + n1 + ', ' + n2 + ')'; }
+
+  // ===================== fixed frames =====================
+  function fX(c) { return E.front(XX, c.yX, 0, 9.6, c.hX); }
+  function fXm() { return E.front(XX, 0, 0, 9.6, 16 * RH); }
+  function fXq(c) { return E.front(XX, c.yQ, 0, 9.6, c.q * RH); }
+  function fQ(c) { return E.front(QX, c.yX, 0, 9.6, c.hX); }
+  function fK(c) { return E.front(KX, 0, 0, 2.4, c.hK); }
+  function fKm() { return E.front(KX, 0, 0, 2.4, 16 * RH); }
+  function fKn(c) { return E.front(KX, c.yQ, 0, 2.4, c.q * RH); }
+  function fV(c) { return E.front(VX, 0, 0, 2.4, c.hK); }
+  function fVm() { return E.front(VX, 0, 0, 2.4, 16 * RH); }
+  function fVn(c) { return E.front(VX, c.yQ, 0, 2.4, c.q * RH); }
+  function cubeQKV(c, k) { return cube(0, c.yX, 0, k === 0 ? 9.6 : 2.4, c.hX, 9.6); }
+
+  var SX0 = 6.5, SY0 = 15, SY1 = 21, SZ = 3;
+  function slabX(i) { return SX0 + i; }
+  var EMBF = E.front(0, 11.2, 0, 9.6, 16 * RH);
+  function pairF(i) { var x = slabX(i) - 0.42; return { K: E.front(x, 12.45, 0, 0.84, 1.344), V: E.front(x, 10.95, 0, 0.84, 1.344) }; }
+  function writeBX(T) { return E.mix(3.4, 39.6, E.es(T, 1.2, 1.95)); }
+  function layersBX(T) { return E.mix(3.4, 39.6, E.es(T, 19.3, 19.95)); }
+  function bundleFrames(bx, ns) {
+    var h = 0, i, out = [], rh = 0.16;
+    for (i = 0; i < ns.length; i++) h += ns[i] * rh;
+    var y = 18 + h / 2;
+    for (i = 0; i < ns.length; i++) {
+      var gh = ns[i] * rh;
+      out.push(E.F([bx, y, 2.8], [0, 0, -5.6], [0, -gh, 0]));
+      y -= gh;
+    }
+    return out;
+  }
+
+  // ===================== track: the 32-slab stack =====================
+  function trStack(S, c, T) {
+    var sa = 1 - E.ss(T, 3.0, 3.45) + E.ss(T, 19.0, 19.4);
+    if (sa <= 0.004) return;
+    var tint = E.ss(T, 1.0, 1.3) * (1 - E.ss(T, 3.0, 3.35));
+    var bxW = (T > 1.1 && T < 2.15) ? writeBX(T) : null;
+    var bxL = (T > 19.2 && T < 20.3) ? layersBX(T) : null;
+    var grey = E.rgb('#c8cdd7'), vio = E.rgb(PAL.W), cy = E.rgb(PAL.M);
+    var md = c.memOnly ? 0.15 : 1;
+    for (var i = 0; i < 32; i++) {
+      var x = slabX(i), gl = 0, cg = 0;
+      if (bxW != null) gl = Math.max(gl, 1 - Math.abs(bxW - x) / 1.3);
+      if (bxL != null) gl = Math.max(gl, 1 - Math.abs(bxL - x) / 1.3);
+      if (c.A && T > 19.2) {
+        var passed = T >= 20 ? 1 : E.clamp((layersBX(T) - x + 0.6) / 1.2, 0, 1);
+        cg = 0.55 * passed * (1 - E.ss(T, 21.5, 22)) + (bxL != null ? 0.6 * Math.max(0, 1 - Math.abs(bxL - x) / 1.3) : 0);
+      }
+      var base = E.cmix(E.cmix(grey, vio, tint), cy, Math.min(1, cg));
+      var g2 = Math.max(0, gl);
+      var fill = E.css(base, (0.075 + 0.17 * g2) * md + 0.08 * cg);
+      var edge = E.css(E.cmix(E.rgb('#ffffff'), base, 0.35 + 0.4 * tint), (0.24 + 0.5 * g2) * md + 0.45 * cg);
+      if (i === 0) {
+        // layer 1 drawn wider, one slab with a thin divider between its Attention and FFN halves (still 32 slabs)
+        S.box([x - 0.38, SY0, -SZ], [x + 0.38, SY1, SZ], { fill: fill, edge: edge, a: sa });
+        S.line([[x, SY0, -SZ], [x, SY1, -SZ], [x, SY1, SZ], [x, SY0, SZ], [x, SY0, -SZ]], { col: edge, lw: 1, a: sa * 0.8, cap: 'butt' });
+      } else S.box([x - 0.15, SY0, -SZ], [x + 0.15, SY1, SZ], { fill: fill, edge: edge, a: sa });
+    }
+    var x0 = slabX(0);
+    var aAF = ab(T, 0.1, 0.4, 1.0, 1.2) * md;
+    if (aAF > 0) {
+      S.line([[x0 - 0.23, SY1 + 0.05, 0], [x0 - 0.23, SY1 + 0.75, 0]], { col: '#dddddd', lw: 1, a: aAF });
+      S.line([[x0 + 0.23, SY1 + 0.05, 0], [x0 + 0.23, SY1 + 0.75, 0]], { col: '#dddddd', lw: 1, a: aAF });
+      lab(S, [x0 - 0.23, SY1 + 0.85, 0], 'Attention', '#f2f2f2', { a: aAF, al: 'right', ws: 0.55, max: 20 });
+      lab(S, [x0 + 0.23, SY1 + 0.85, 0], 'FFN', '#f2f2f2', { a: aAF, al: 'left', ws: 0.55, max: 20 });
+    }
+    var aT = (ab(T, 0.15, 0.45, 1.0, 1.2) + ab(T, 19.35, 19.65, 30, 31)) * md;
+    lab(S, [slabX(16), SY1 + 2.6, 0], 'LLaMA-3-8B: 32 frozen layers', '#f2f2f2', { a: aT, al: 'center', ws: 0.9, max: 26, min: 13 });
+    var aC = ab(T, 0.4, 0.75, 1.0, 1.2);
+    lab(S, [slabX(16), SY0 - 2.4, 0], c.A ? 'memory = 16 soft tokens, enter once as input rows' : 'memory = K, V of 16 tokens, stored for every layer',
+      PAL.M, { a: aC, al: 'center', bl: 'top', ws: 0.85, max: 24, min: 13, bg: '#0b0b0b' });
+    var aE = ab(T, 1.12, 1.4, 3.0, 3.25) * md;
+    lab(S, [slabX(16), SY1 + 2.6, 0], 'encoder = LLaMA-3-8B + LoRA' + (c.A ? '' : ' (rank 64)') + ', trained once before use',
+      '#b9adff', { a: aE, al: 'center', ws: 0.8, max: 24, min: 13 });
+  }
+
+  // ===================== track: write-time bundle (step 1) =====================
+  function trWrite(S, c, T) {
+    if (T < 1.1 || T > 2.3) return;
+    var a = E.ss(T, 1.1, 1.25);
+    var bx = writeBX(T), fr = bundleFrames(bx, [8, 16]);
+    var ga = a * (c.A ? 1 - E.ss(T, 2.0, 2.2) : 1 - E.ss(T, 2.0, 2.25));
+    drawMat(S, c, mat([part('X', 30, 8, 0, 32, 31)]), fr[0], { a: ga, lod: 0 });
+    if (T < 2.0 || !c.A) drawMat(S, c, MXm(), fr[1], { a: c.A ? a : ga, lod: 0 });
+    var la = ab(T, 1.22, 1.38, 2.0, 2.15);
+    lab(S, add(E.fat(fr[0], 0.5, 0), [0, 0.3, 0]), 'n text rows (n = 8 drawn)', PAL.T, { a: la, al: 'center', ws: 0.5 });
+    lab(S, add(E.fat(fr[1], 0.5, 1), [0, -0.3, 0]), '16 compression rows', PAL.M, { a: la, al: 'center', bl: 'top', ws: 0.5 });
+  }
+
+  // ===================== track: memory store =====================
+  function trStore(S, c, T) {
+    if (T < 2.0) return;
+    var la = E.ss(T, 2.7, 2.95) * (1 - ab(T, 4.95, 5.1, 19.1, 19.3));
+    if (c.A) {
+      var s = E.es(T, 2.15, 2.75), sa = 1 - ab(T, 9.0, 9.4, 19.0, 19.3);   // out of the way in steps 9 to 18
+      var f = E.flerp(bundleFrames(39.6, [8, 16])[1], EMBF, s, [0, 0]);
+      drawMat(S, c, MXm(), f, { a: sa });
+      brackets(S, f, la);
+      lab(S, [-0.2, 13.1, 0], 'memory store', '#a9b0b8', { a: la, ws: 0.55, f: 'u', max: 18, mem: true });
+      lab(S, above(EMBF, 0.25), 'emb_pref ∈ R^(16 x 4096)', PAL.M, { a: Math.max(la, ab(T, 8.2, 8.45, 9.0, 9.3)), ws: 0.48, min: 13 });
+      lab(S, [0, EMBF.o[1] - 16 * RH - 0.28, 0], '65,536 numbers x 2 bytes = 128 KiB', PAL.WH, { a: la, bl: 'top', ws: 0.48, min: 13, mem: true });
+    } else {
+      var sd = 1 - ab(T, 9.0, 9.4, 19.1, 19.4);
+      for (var i = 0; i < 32; i++) {
+        var si = E.es(T, 2.1 + 0.018 * i, 2.35 + 0.018 * i);
+        if (si <= 0) continue;
+        var pf = pairF(i), x = slabX(i);
+        var eK = E.front(x - 0.12, 16.4, 0, 0.24, 0.384), eV = E.front(x - 0.12, 15.9, 0, 0.24, 0.384);
+        var fk = E.flerp(eK, pf.K, si, [0.5, 0.5]), fv = E.flerp(eV, pf.V, si, [0.5, 0.5]);
+        var a = E.ss(si, 0, 0.3) * sd;
+        drawMat(S, c, MKM(i), fk, { a: a });
+        outline(S, fk, PAL.K, a, 1.1, 0, 0.02);
+        drawMat(S, c, MVM(i), fv, { a: a });
+        outline(S, fv, PAL.V, a, 1.1, 0, 0.02);
+      }
+      lab(S, [slabX(0) - 0.6, 13.6, 0], 'memory store', '#a9b0b8', { a: la, ws: 0.5, f: 'u', max: 17, mem: true });
+      lab(S, [slabX(0) - 0.7, 11.8, 0], 'K_mem', PAL.K, { a: la, al: 'right', bl: 'middle', ws: 0.42, min: 13, mem: true });
+      lab(S, [slabX(0) - 0.7, 10.3, 0], 'V_mem', PAL.V, { a: la, al: 'right', bl: 'middle', ws: 0.42, min: 13, mem: true });
+      lab(S, [slabX(0) - 0.6, 9.3, 0], 'K_mem, V_mem ∈ R^(16 x 1024) from every layer: 32 x 2 x (16, 1024) = 1,048,576 numbers x 2 bytes = 2 MiB, 16 x more',
+        PAL.WH, { a: la, bl: 'top', ws: 0.5, max: 17, min: 13, mem: true });
+    }
+  }
+
+  // ===================== track: question rows (steps 3, 4) =====================
+  function chipTex(t) {
+    return E.tex('chip|' + t, 96, 48, function (g, w, h) {
+      g.fillStyle = 'rgba(30,32,36,0.95)'; g.strokeStyle = '#c9ced6'; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(10, 2); g.lineTo(w - 10, 2); g.quadraticCurveTo(w - 2, 2, w - 2, 10); g.lineTo(w - 2, h - 10);
+      g.quadraticCurveTo(w - 2, h - 2, w - 10, h - 2); g.lineTo(10, h - 2); g.quadraticCurveTo(2, h - 2, 2, h - 10); g.lineTo(2, 10);
+      g.quadraticCurveTo(2, 2, 10, 2); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#f2f2f2'; g.font = 'italic 400 26px ' + E.FM; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(t, w / 2, h / 2 + 1);
+    });
+  }
+  // the q token chips stand in a column left of emb, one beside each row, with a short leader to its row
+  var CHIP = { w: 0.72, h: 0.36, pitch: 0.44, xr: -1.05 };
+  function chipY(c, k) { return c.yQ - c.q * RH / 2 + (c.q - 1) * CHIP.pitch / 2 - k * CHIP.pitch; }
+  function trQuestion(S, c, T) {
+    if (T < 3.25 || T > 4.35) return;
+    var a = ab(T, 3.28, 3.45, 4.0, 4.3), nl = E.es(T, 3.42, 3.68);
+    for (var k = 0; k < c.q; k++) {
+      var cy = chipY(c, k), f = E.front(CHIP.xr - CHIP.w, cy + CHIP.h / 2, 0, CHIP.w, CHIP.h);
+      S.quad(f, chipTex('q' + (k + 1)), { a: a, pad: false });
+      var p0 = [CHIP.xr + 0.05, cy, 0.02], p1 = [-0.08, c.yQ - (k + 0.5) * RH, 0.02];
+      if (nl > 0) S.line([p0, E.mix3(p0, p1, nl)], { col: '#c9ced6', lw: 1.3, a: a, b: 1 });
+    }
+    lab(S, [0, c.yQ - c.q * RH - 0.3, 0], 'emb ∈ R^(q x 4096) = R^(' + c.q + ' x 4096)', PAL.T, { a: ab(T, 3.68, 3.9, 4.0, 4.2), bl: 'top', ws: 0.42 });
+  }
+
+  // ===================== track: X (steps 3 to 10) =====================
+  function labX(c) { return (c.A ? 'X = [emb_pref ; emb] ' : 'X = emb ') + shp(RS(c), c.R, 4096) + (c.A ? '' : ': question only'); }
+  function trX(S, c, T) {
+    if (T < 3.55 || T >= 9.5) return;
+    if (!c.A) hudLines(S, [['X = emb, question only: K_mem, V_mem stay in the store, they are not rows of X', PAL.M, 15]], ab(T, 4.3, 4.5, 4.95, 5.1));
+    if (T < 4.75) {
+      var sw = E.es(T, 3.55, 3.9), nc = Math.max(1, Math.ceil(sw * 32 - 1e-9));
+      drawMat(S, c, MXq(c), E.fsub(fXq(c), 0, 0, nc / 32, 1), { c0: 0, c1: nc });
+      if (c.A && T >= 4.0) drawMat(S, c, MXm(), E.flerp(EMBF, fXm(), E.es(T, 4.2, 4.75), [0, 0]), {});
+      var ba = E.ss(T, 3.85, 3.95);
+      brackets(S, c.A && T > 4.2 ? E.F(add(fXq(c).o, [0, 16 * RH * E.es(T, 4.2, 4.75), 0]), [9.6, 0, 0], [0, -(c.q + 16 * E.es(T, 4.2, 4.75)) * RH, 0]) : fXq(c), ba);
+      lab(S, above(fX(c), 0.25), labX(c), PAL.T, { a: E.ss(T, 4.45, 4.7) });
+      return;
+    }
+    var xa = 1 - E.ss(T, 9.0, 9.45);
+    var h = E.es(T, 5.0, 5.22) * (1 - E.es(T, 8.12, 8.38));
+    var f = E.flerp(fX(c), cubeQKV(c, 0).A, h, [0.5, 0.5]);
+    drawMat(S, c, MX(c), f, { a: xa, flip: false });
+    brackets(S, f, xa * (1 - h));
+    // on the cube: below and left of the front-bottom corner, clear of the A face and its highlighted last row,
+    // on one line with the result's label that starts at that corner
+    var lp = h > 0.5 ? [-0.35, c.yX - c.hX - 0.3, 0.1] : above(f, 0.25);
+    lab(S, lp, h > 0.5 || T > 5.5 ? 'X ' + shp(RS(c), c.R, 4096) : labX(c), PAL.T,
+      { a: xa * (h > 0.5 ? E.ss(h, 0.7, 1) : 1 - E.ss(h, 0, 0.3)) * (1 - E.ss(T, 9.0, 9.3)), al: h > 0.5 ? 'right' : 'left', bl: h > 0.5 ? 'top' : 'bottom',
+        mem: c.A });
+  }
+
+  // ===================== track: Q, K, V matmul cubes (steps 5, 6, 7) =====================
+  var WNAME = ['W_Q', 'W_K', 'W_V'], RNAME = ['Q', 'K', 'V'];
+  function slotF(c, k) { return k === 0 ? fQ(c) : (k === 1 ? (c.A ? fK(c) : fKn(c)) : (c.A ? fV(c) : fVn(c))); }
+  function resMat(c, k) { return k === 0 ? MQ(c) : (k === 1 ? MK(c, false) : MV(c, false)); }
+  function resLabel(c, k) {
+    if (k === 0) return 'Q ' + shp(RS(c), c.R, 4096);
+    if (c.A) return RNAME[k] + ' ' + shp('16+q', c.R, 1024);
+    return RNAME[k] + '_new ' + shp('q', c.q, 1024);
+  }
+  function trQKV(S, c, T) {
+    if (T < 5 || T >= 8.2) return;
+    for (var k = 0; k < 3; k++) if (T >= 5 + k && T < 6.2 + k) cubeK(S, c, T, k, 5 + k, k === 0 ? 0 : 0.15);
+  }
+  // cube k (0 Q, 1 K, 2 V) set up in step 5 + k, left complete at its end, emptied at the start of the next step
+  function cubeK(S, c, T, k, t0, o) {
+    var cf = cubeQKV(c, k), col = [PAL.Q, PAL.K, PAL.V][k];
+    var Wm = k === 0 ? MW(32, 6) : MW(8, 6 + k), Rm = resMat(c, k);
+    var dn = E.es(T, t0 + o + 0.02, t0 + o + 0.2), up = E.es(T, t0 + 1.0, t0 + 1.16);
+    var fW = E.fmove(cf.B, [0, 3.2 * (1 - dn) + 3.2 * up, 0]);
+    var wa = E.ss(T, t0 + o + 0.02, t0 + o + 0.14) * (1 - E.ss(T, t0 + 1.02, t0 + 1.16));
+    drawMat(S, c, Wm, fW, { a: wa, flip: false });
+    lab(S, add(E.fat(fW, 1, 0), [0.3, 0.05, 0]), WNAME[k] + ' (4096 x ' + (k === 0 ? 4096 : 1024) + ')', PAL.W, { a: wa, ws: 0.5 });
+    wire(S, cf.x0, cf.yTop, 0, cf.w, cf.h, cf.d, E.ss(T, t0 + o + 0.05, t0 + o + 0.2) * (1 - E.ss(T, t0 + 1.0, t0 + 1.12)));
+    var fill = E.es(T, t0 + o + 0.51, t0 + o + 0.82), sl = E.es(T, t0 + 1.0, t0 + 1.16);
+    var la = E.ss(T, t0 + o + 0.1, t0 + o + 0.22);
+    if (fill < 0.999) {
+      drawMat(S, c, Rm, cf.C, { st: 'empty', a: E.ss(T, t0 + o + 0.08, t0 + o + 0.22) * (1 - E.ss(fill, 0.9, 1)), flip: false });
+      sweepMat(S, c, Rm, cf.C, fill, { flip: false });
+      lab(S, [cf.x0, cf.yTop - cf.h - 0.3, 0.1], resLabel(c, k), col, { a: la, bl: 'top', mem: c.A });
+    } else if (T < t0 + 1.16) {
+      var fr = E.fmove(E.flerp(cf.C, slotF(c, k), sl, [0, 0]), [0, 0, 2.2 * Math.sin(Math.PI * sl)]);
+      drawMat(S, c, Rm, fr, {});
+      brackets(S, fr, E.ss(sl, 0.5, 1));
+      lab(S, sl > 0.5 ? above(fr, 0.22) : [fr.o[0], fr.o[1] - cf.h - 0.3, fr.o[2] + 0.1], resLabel(c, k), col,
+        { a: sl > 0.5 ? E.ss(sl, 0.6, 1) : 1 - E.ss(sl, 0, 0.3), bl: sl > 0.5 ? 'bottom' : 'top', mem: c.A });
+    }
+    var dm = E.seg(T, t0 + o + 0.22, t0 + o + 0.5);
+    if (dm > 0 && dm < 1) {
+      var iR = Rm.rows - 1, jC = k === 0 ? 5 : 2, rn = c.A ? c.R : c.q;
+      dotDemo(S, cf, iR, Rm.rows, jC, Rm.cols, dm, col, null, [128, 64]);
+      hudLines(S, [[RNAME[k] + (c.A || k === 0 ? '' : '_new') + '[' + rn + ', j] = X[' + rn + ', :] · ' + WNAME[k] + '[:, j]: 4096 products summed', col, 15],
+        ['one dot product: one row of X meets one column j of ' + WNAME[k] + ' (one of the 128 in the dashed block)', '#bbbbbb', 12.5, 'u']], ab(dm, 0.03, 0.2, 0.86, 0.99));
+    }
+  }
+
+  // ===================== track: Q, K, V resting in the upper row (steps 6 to 9) =====================
+  function labK(c, nm, docked) {
+    if (c.A) return nm + ' (16+q, 1024)\n= (' + c.KR + ', 1024)';
+    if (!docked) return nm + '_new (q, 1024)\n= (' + c.q + ', 1024)';
+    return nm + ' ← [' + nm + '_mem ; ' + nm + '_new]\n(16+q, 1024)\n= (' + c.KR + ', 1024)';
+  }
+  function trUpper(S, c, T) {
+    if (T < 6.16 || T >= 9.3) return;
+    if (T < 9) {
+      // Q waits out of the picture while the K and V cubes are built (it would sit cut at the stage edge)
+      var qa = 1 - ab(T, 6.2, 6.4, 8.0, 8.2);
+      drawMat(S, c, MQ(c), fQ(c), { a: qa });
+      brackets(S, fQ(c), qa);
+      lab(S, above(fQ(c), 0.22), 'Q ' + shp(RS(c), c.R, 4096), PAL.Q, { a: qa, mem: c.A });
+      var kv = [[7.16, fK(c), fKn(c), fKm(), MK, PAL.K, 'K'], [8.16, fV(c), fVn(c), fVm(), MV, PAL.V, 'V']];
+      for (var i = 0; i < 2; i++) {
+        var e = kv[i];
+        if (T < e[0]) continue;
+        if (c.A) {
+          drawMat(S, c, e[4](c, true), e[1], {});
+          brackets(S, e[1], 1);
+          lab(S, above(e[1], 0.22), labK(c, e[6], true), e[5], { mem: true });
+          continue;
+        }
+        if (T < 8.8) {
+          drawMat(S, c, e[4](c, false), e[2], {});
+          var s = T >= 8.16 ? E.es(T, 8.25 + 0.06 * i, 8.75) : 0;
+          if (T >= 8.16) {
+            var pf = pairF(0), ff = E.flerp(i === 0 ? pf.K : pf.V, e[3], s, [0, 0]);
+            drawMat(S, c, i === 0 ? MKM(0) : MVM(0), ff, { a: E.ss(T, 8.16, 8.3) });
+            outline(S, ff, e[5], E.ss(T, 8.16, 8.3) * (1 - E.ss(s, 0.8, 1)), 1.3, 6, 0.03);
+          }
+          var top = E.mix(c.yQ, 0, E.ss(s, 0.85, 1));
+          brackets(S, E.F([e[2].o[0], top, 0], [2.4, 0, 0], [0, -(top - c.yQ + c.q * RH), 0]), 1);
+          lab(S, above(e[2], 0.22), labK(c, e[6], false), e[5], { a: 1 - E.ss(T, 8.55, 8.75) });
+        } else {
+          drawMat(S, c, e[4](c, true), e[1], {});
+          brackets(S, e[1], 1);
+          lab(S, above(e[1], 0.22), labK(c, e[6], true), e[5], { a: E.ss(T, 8.8, 8.95), mem: true });
+        }
+      }
+    }
+    if (T >= 8) {
+      if (c.A) {
+        var aa = ab(T, 8.3, 8.6, 9.0, 9.25);
+        var y = -8 * RH, tg = [[QX, PAL.Q], [KX, PAL.K], [VX, PAL.V]];
+        for (var j = 0; j < 3; j++) S.arc([9.6, y, 0], [tg[j][0], y, 0], [0, 3.2 + 1.6 * j, 0.6], { col: PAL.M, lw: 2, glow: 12, a: aa }, E.es(T, 8.3 + 0.05 * j, 8.65 + 0.05 * j));
+        var ga = ab(T, 8.35, 8.6, 9.0, 9.25);
+        outline(S, fXm(), PAL.M, ga, 2, 12, 0.05);
+        outline(S, E.front(QX, 0, 0, 9.6, 16 * RH), PAL.M, ga, 2, 12, 0.05);
+        outline(S, fKm(), PAL.M, ga, 2, 12, 0.05);
+        outline(S, fVm(), PAL.M, ga, 2, 12, 0.05);
+        lab(S, [9.6, 6.2, 0], 'the 16 cyan rows of Q, K, V come from the 16 memory rows of X', PAL.M, { a: ga, ws: 0.62, max: 20, min: 12 });
+        lab(S, [9.6, 5.1, 0], 'emb_pref in layer 1, the previous layer\'s output in layers 2 to 32', '#bbbbbb', { a: ga, ws: 0.48, max: 16, min: 12.5, f: 'u' });
+      } else {
+        var gb = ab(T, 8.5, 8.75, 9.0, 9.25), g0 = ab(T, 8.12, 8.3, 9.0, 9.25);
+        outline(S, pairF(0).K, PAL.M, g0, 2, 12, 0.05);
+        outline(S, pairF(0).V, PAL.M, g0, 2, 12, 0.05);
+        lab(S, add(pairF(0).V.o, [0.42, -1.55, 0]), 'layer 1', PAL.M, { a: g0, al: 'center', bl: 'top', ws: 0.4 });
+        lab(S, [KX - 1, 4.2, 0], 'K ← [K_mem ; K_new], V ← [V_mem ; V_new]: (16+q, 1024) = (' + c.KR + ', 1024)', PAL.M, { a: gb, ws: 0.6, max: 20, min: 12, al: 'center' });
+        lab(S, [KX - 1, 3.1, 0], 'K_mem, V_mem of this layer read from storage, not recomputed', '#bbbbbb', { a: gb, ws: 0.48, max: 16, min: 12.5, al: 'center', f: 'u', mem: true });
+      }
+    }
+  }
+  // ===================== track: heads (steps 9 to 17) =====================
+  function qStripF(c, n) { var e = cell(c, n); return E.front(e.x, e.y, 0, BW, c.gH); }
+  function kHeadF(c, m) { return E.front(colX(c, m), c.gKTop, 0, BW, c.hK); }
+  function sCube(c, n) { var e = cell(c, n); return cube(e.x, e.y, 0, c.gW, c.gH, HD); }
+  function cCube(c, n) { var e = cell(c, n); return cube(e.x, e.y, 0, BW, c.gH, c.KR * SC); }
+  function cw(T, k, m) { return E.seg(T - k, 0.06 + 0.105 * (m - 1), 0.23 + 0.105 * (m - 1)); }
+  function upQF(c, n, s) { return E.front(E.mix(QX + (n - 1) * BW, qx(n), s), c.yX, 0, BW, c.hX); }
+  function upKF(c, m, s) { return E.front(E.mix(KX + (m - 1) * BW, kx(m), s), 0, 0, BW, c.hK); }
+  function upVF(c, m, s) { return E.front(E.mix(VX + (m - 1) * BW, vx(m), s), 0, 0, BW, c.hK); }
+  function joinF(c, n) { return E.front(QX + (n - 1) * BW, c.yX, 0, BW, c.hX); }
+
+  // timeline of Q head n (everything a pure function of global time T)
+  function hs(T, n) {
+    var m = Math.ceil(n / 4), w12 = cw(T, 12, m), w16 = cw(T, 16, m), st = {};
+    st.s9 = E.es(T, 9.1, 9.75);
+    st.pair = E.es(T, 10.06 + 0.006 * n, 10.48 + 0.006 * n);
+    if (n === 1) {
+      st.hinge = E.es(T, 11.02, 11.28); st.wire = E.ss(T, 11.06, 11.26); st.empty = E.ss(T, 11.1, 11.28);
+      st.demo = E.seg(T, 11.3, 11.63); st.fill = E.es(T, 11.64, 11.95);
+      st.qA = 1 - E.ss(T, 15.0, 15.2); st.pH = E.es(T, 15.15, 15.42); st.cEmpty = E.ss(T, 15.38, 15.5);
+      st.cDemo = E.seg(T, 15.52, 15.75); st.cFill = E.es(T, 15.76, 15.95);
+    } else {
+      st.hinge = E.es(w12, 0, 0.35); st.wire = E.ss(w12, 0.15, 0.35); st.empty = E.ss(w12, 0.2, 0.4);
+      st.demo = 0; st.fill = E.es(w12, 0.42, 1);
+      st.qA = 1 - E.ss(w16, 0, 0.2); st.pH = E.es(w16, 0.1, 0.4); st.cEmpty = E.ss(w16, 0.3, 0.45);
+      st.cDemo = 0; st.cFill = E.es(w16, 0.45, 1);
+    }
+    st.mask = E.ss(T, 13.15, 13.6); st.soft = E.ss(T, 14.1, 14.55);
+    st.grid = 1 - E.ss(T, 17.0, 17.35);
+    st.fly = E.es(T, 17.08 + 0.004 * n, 17.55 + 0.004 * n); st.close = E.es(T, 17.65, 17.85);
+    return st;
+  }
+  function ks(T, m) {
+    var w12 = cw(T, 12, m);
+    return { pair: E.es(T, 10.02 + 0.02 * m, 10.42 + 0.02 * m), on: m === 1 ? E.es(T, 11.04, 11.3) : E.es(w12, 0, 0.35),
+      dash: E.ss(w12, 0.3, 0.5), a: 1 - E.ss(T, 15.0, 15.25) };
+  }
+  function vs(T, m) {
+    var w16 = cw(T, 16, m);
+    return { head: E.es(T, 15.02 + 0.015 * (m - 1), 15.36 + 0.015 * (m - 1)), on: m === 1 ? E.es(T, 15.4, 15.56) : E.es(w16, 0.05, 0.4),
+      dash: E.ss(w16, 0.35, 0.5), a: 1 - E.ss(T, 17.0, 17.3) };
+  }
+  function scoreCount(T) { var k = 0; for (var n = 1; n <= 32; n++) if (hs(T, n).fill >= 1) k++; return k; }
+  function valueCount(T) { var k = 0; for (var n = 1; n <= 32; n++) if (hs(T, n).cFill >= 1) k++; return k; }
+
+  function trHeads(S, c, T) {
+    if (T < 9 || T >= 18) return;
+    var Q = MQ(c), K = MK(c, true), V = MV(c, true), Cx = MC(c), n, m, e, f;
+    var s9 = E.es(T, 9.1, 9.75), a11 = Math.max(ab(T, 11.2, 11.4, 12.0, 12.2), ab(T, 13.0, 13.25, 16.0, 16.2));
+    // strips that sit side by side with (or become) a whole panel use that panel's level of detail
+    var lodQ = lodAt(S, E.fat(fQ(c), 0.5, 0.5), BW), lodK = lodAt(S, E.fat(fK(c), 0.5, 0.5), BW), lodV = lodAt(S, E.fat(fV(c), 0.5, 0.5), BW);
+    // whole-matrix labels of the upper row fade as the split begins
+    var wl = 1 - E.ss(T, 9.05, 9.3);
+    if (wl > 0) {
+      brackets(S, fQ(c), wl); brackets(S, fK(c), wl); brackets(S, fV(c), wl);
+      lab(S, above(fQ(c), 0.22), 'Q ' + shp(RS(c), c.R, 4096), PAL.Q, { a: wl, mem: c.A });
+      lab(S, above(fK(c), 0.22), labK(c, 'K', true), PAL.K, { a: wl, mem: true });
+      lab(S, above(fV(c), 0.22), labK(c, 'V', true), PAL.V, { a: wl, mem: true });
+    }
+    // the close-ups of steps 11 and 13 to 15 show head 1 (and K_1, V_1) alone: every other head fades out
+    // (they fade as the camera settles on head 1, and come back as it pulls out again)
+    var solo = Math.max(ab(T, 11.22, 11.4, 12.0, 12.2), ab(T, 13.22, 13.4, 16.0, 16.2)), oth = 1 - solo;
+    // ---- K columns ----
+    for (m = 1; m <= 8; m++) {
+      var K1 = ks(T, m);
+      if (K1.a <= 0) break;
+      var km = m === 1 ? 1 : oth, n0 = 4 * m - 3, sc0 = sCube(c, n0);
+      if (T < 10) f = upKF(c, m, s9);
+      else if (K1.on <= 0) f = E.flerp(upKF(c, m, 1), kHeadF(c, m), K1.pair, [0.5, 0.5]);
+      else f = E.flerp(kHeadF(c, m), topT(sc0), K1.on, [0, 0]);
+      drawMat(S, c, K, f, { c0: m - 1, c1: m, a: K1.a * km, lod: T < 10 ? lodK : undefined, flip: false });
+      var kl = ab(T, 10.35, 10.6, 15.0, 15.2) * (m === 1 ? 1 - a11 : oth);
+      if (T >= 10.2) {
+        var kOn = K1.on > 0.5;
+        lab(S, kOn ? [sc0.x0 + c.gW / 2, sc0.yTop + 0.12, -HD] : above(f, 0.2), kOn ? 'K_' + m + '^T' : 'K_' + m, PAL.K,
+          { a: kl, ws: 0.45, min: 12.5, al: kOn ? 'center' : 'left', mem: true });
+      }
+      if (K1.dash > 0) {
+        // the same K_m^T reused by the other 3 Q heads of the column: dashed copies, with arcs from the solid one
+        var kr = 1 - 0.5 * E.ss(cw(T, 12, m), 0.97, 1), ka = K1.dash * K1.a * oth * (1 - E.ss(T, 13.0, 13.15));
+        var pS = [sc0.x0 + c.gW, sc0.yTop, -HD / 2];
+        for (var r = 1; r < 4; r++) {
+          var scr = sCube(c, n0 + r), ft = topT(scr);
+          drawMat(S, c, K, ft, { c0: m - 1, c1: m, a: 0.6 * K1.dash * K1.a * oth, flip: false });
+          outline(S, ft, PAL.K, K1.dash * K1.a * oth, 2, 0, 0.05, [5, 4]);
+          S.arc(pS, [scr.x0 + c.gW, scr.yTop, -HD / 2], [0.55 + 0.4 * r, 0, 0.5], { col: PAL.K, lw: 1.8, glow: 9, a: ka * kr },
+            E.es(cw(T, 12, m), 0.3, 0.6));
+        }
+      }
+    }
+    // ---- V columns (hidden while they wait in the upper row, steps 10 to 14) ----
+    var vw = 1 - ab(T, 10.3, 10.5, 15.0, 15.15);
+    for (m = 1; m <= 8; m++) {
+      var V1 = vs(T, m);
+      if (V1.a <= 0) break;
+      var vmA = (m === 1 ? 1 : oth) * vw, cc0 = cCube(c, 4 * m - 3);
+      if (T < 15) f = upVF(c, m, s9);
+      else if (V1.on <= 0) f = E.flerp(upVF(c, m, 1), kHeadF(c, m), V1.head, [0.5, 0.5]);
+      else f = E.flerp(kHeadF(c, m), cc0.B, V1.on, [0, 0]);
+      drawMat(S, c, V, f, { c0: m - 1, c1: m, a: V1.a * vmA, lod: T < 15 ? lodV : undefined, flip: false });
+      var vOn = V1.on > 0.5;
+      if (T >= 15.2) lab(S, vOn ? [cc0.x0 + BW / 2, cc0.yTop + 0.12, -cc0.d] : above(f, 0.2), 'V_' + m, PAL.V,
+        { a: ab(T, 15.3, 15.5, 17.0, 17.2) * (m === 1 ? 1 - a11 : oth), ws: 0.45, min: 12.5, al: vOn ? 'center' : 'left', mem: true });
+      if (V1.dash > 0) {
+        var vr = 1 - 0.5 * E.ss(cw(T, 16, m), 0.97, 1), va = V1.dash * V1.a * oth * (1 - E.ss(T, 17.0, 17.15));
+        var pV = [cc0.x0 + BW, cc0.yTop, -cc0.d / 2];
+        for (var r2 = 1; r2 < 4; r2++) {
+          var ccr = cCube(c, 4 * m - 3 + r2), fv = ccr.B;
+          drawMat(S, c, V, fv, { c0: m - 1, c1: m, a: 0.6 * V1.dash * V1.a * oth, flip: false });
+          outline(S, fv, PAL.V, V1.dash * V1.a * oth, 2, 0, 0.05, [5, 4]);
+          S.arc(pV, [ccr.x0 + BW, ccr.yTop, -cc0.d / 2], [0.55 + 0.4 * r2, 0, 0.5], { col: PAL.V, lw: 1.8, glow: 9, a: va * vr },
+            E.es(cw(T, 16, m), 0.35, 0.6));
+        }
+      }
+    }
+    // ---- heads ----
+    for (n = 1; n <= 32; n++) {
+      var st = hs(T, n), sc = sCube(c, n), cc = cCube(c, n), hA = n === 1 ? 1 : oth;
+      if (hA <= 0.004) continue;
+      e = cell(c, n);
+      // Q_n
+      if (st.qA > 0 && st.grid > 0) {
+        if (T < 10) f = upQF(c, n, s9);
+        else if (st.hinge <= 0) f = E.flerp(upQF(c, n, 1), qStripF(c, n), st.pair, [0.5, 0.5]);
+        else f = E.flerp(qStripF(c, n), sc.A, st.hinge, [0.5, 0.5]);
+        drawMat(S, c, Q, f, { c0: n - 1, c1: n, a: st.qA * hA, lod: T < 10 ? lodQ : undefined, flip: false });
+        // label left of the strip; once the strip is the cube's left face, left of that face's back edge
+        if (T >= 10.2) lab(S, [e.x - 0.12, e.y - c.gH / 2, -HD * st.hinge], 'Q_' + n, PAL.Q,
+          { a: ab(T, 10.35, 10.6, 15.0, 15.2) * st.qA * (n === 1 ? 1 - a11 : oth), px: 12.5, al: 'right', bl: 'middle', mem: c.A });
+      }
+      if (T < 11) continue;
+      // cube wire (score cube, morphing into the context cube)
+      var wa = st.wire * st.grid * hA;
+      if (wa > 0) wire(S, e.x, e.y, 0, E.mix(c.gW, BW, st.pH), c.gH, E.mix(HD, c.KR * SC, st.pH), wa * 0.9);
+      // scores_n / P_n on the front, swinging to the left face of the context cube
+      if (st.empty > 0 && st.grid > 0) {
+        var fs = E.flerp(sc.C, cc.A, st.pH, [0.5, 0.5]);
+        var lodN = Math.min(lodAt(S, E.fat(fs, 0.5, 0.5), SC, 23), n === 1 ? 2 : 1);
+        if (n === 1 && ((T > 11.0 && T < 12.1) || (T > 13.0 && T < 16.1))) lodN = 2;   // close-ups carry numbers
+        if (st.fill < 0.999) {
+          S.quad(fs, tScore(c, n, 'empty', lodN), { a: st.empty * st.grid * hA * (1 - E.ss(st.fill, 0.9, 1)), pad: false, flip: false });
+          sweepTex(S, fs, tScore(c, n, 'raw', lodN), c.R, c.KR, st.fill, st.grid * hA, 0.02, false);
+        } else {
+          var t0 = 'raw', t1 = null, mx = 0;
+          if (st.soft >= 1) t0 = 'soft';
+          else if (st.soft > 0) { t0 = 'mask'; t1 = 'soft'; mx = st.soft; }
+          else if (st.mask >= 1) t0 = 'mask';
+          else if (st.mask > 0) { t0 = 'raw'; t1 = 'mask'; mx = st.mask; }
+          S.quad(fs, tScore(c, n, t0, lodN), { a: st.grid * hA, flip: false });
+          if (t1) S.quad(fs, tScore(c, n, t1, lodN), { a: st.grid * hA * mx, b: 0.02, flip: false });
+        }
+        memBands(S, c, fs, st.grid * hA * E.ss(st.fill, 0.85, 1) * (0.55 + 0.45 * ab(T, 13.3, 13.5, 14.95, 15.2)), n === 1 ? 7 : 0);
+        var sl = st.pH > 0.5 ? 'P_' + n : (T >= 14.3 ? 'P_' + n : 'scores_' + n);
+        lab(S, [e.x + c.gW, e.y - c.gH - 0.1, 0.02], sl, PAL.S, { a: ab(T, 12.0, 12.2, 15.0, 15.15) * st.fill * hA, px: 12.5, al: 'right', bl: 'top', mem: true });
+        if (st.demo > 0 && st.demo < 1) dotDemo(S, sc, c.R - 1, c.R, 9, c.KR, st.demo, PAL.S);
+      }
+      // context_n on the front of the context cube; flies up at the join
+      if (st.cEmpty > 0) {
+        var fc = cc.C;
+        if (st.fly > 0) fc = E.fmove(E.flerp(cc.C, upQF(c, n, 1), st.fly, [0, 0]), [0, 0, 1.6 * Math.sin(Math.PI * st.fly)]);
+        if (st.close > 0) fc = E.flerp(fc, joinF(c, n), st.close, [0, 0]);
+        if (st.cFill < 0.999) {
+          drawMat(S, c, Cx, fc, { c0: n - 1, c1: n, st: 'empty', a: st.cEmpty * hA * (1 - E.ss(st.cFill, 0.9, 1)), flip: false });
+          var nr = Math.ceil(st.cFill * c.R - 1e-9);
+          if (nr > 0) drawMat(S, c, Cx, E.fsub(fc, 0, 0, 1, nr / c.R), { c0: n - 1, c1: n, ra: 0, rb: nr, b: 0.02, a: hA, flip: false });
+        } else drawMat(S, c, Cx, fc, { c0: n - 1, c1: n, a: hA, lod: st.close > 0 ? lodQ : undefined, flip: false });
+        if (st.cDemo > 0 && st.cDemo < 1) dotDemo(S, cc, c.R - 1, c.R, 0, 1, st.cDemo, PAL.C, null, [128, 0]);
+      }
+    }
+    labHeads(S, c, T);
+  }
+
+  function labHeads(S, c, T) {
+    var a, e1 = cell(c, 1), sc1 = sCube(c, 1), cc1 = cCube(c, 1), r = c.r0 + c.R - 1, i;
+    // split labels
+    a = ab(T, 9.6, 9.9, 10.0, 10.2);
+    lab(S, [qx(1), c.yX + 0.75, 0], 'Q_1 ... Q_32: ' + shp(RS(c), c.R, 128) + ', n ∈ {1, 2, ..., 32}', PAL.Q, { a: a, ws: 0.48, min: 13, mem: c.A });
+    for (i = 0; i < 8; i++) lab(S, [qx(4 * i + 1), c.yX + 0.16, 0], 'Q_' + (4 * i + 1), PAL.Q, { a: a, ws: 0.3, max: 14, mem: c.A });
+    lab(S, [kx(1), 1.45, 0], 'K_1 ... K_8\n' + shp('16+q', c.KR, 128), PAL.K, { a: a, ws: 0.45, min: 13, mem: true });
+    a = ab(T, 9.6, 9.9, 10.3, 10.5);
+    lab(S, [vx(1), 1.45, 0], 'V_1 ... V_8\n' + shp('16+q', c.KR, 128), PAL.V, { a: a, ws: 0.45, min: 13, mem: true });
+    // pairing statements
+    hudLines(S, [['m = ceil(n/4): each K head serves 4 Q heads: 32 products, not 32 x 8 = 256', PAL.K, 16],
+      ['*reuse K matrix 4 times to multiply 32 matrixes', '#dddddd', 15]], ab(T, 10.62, 10.85, 11.0, 11.2));
+    a = ab(T, 10.55, 10.8, 11.0, 11.2);
+    if (a > 0) {
+      for (var n = 1; n <= 32; n++) {
+        var e = cell(c, n), up = E.es(T, 10.55 + 0.03 * e.r, 10.85 + 0.03 * e.r);
+        S.arc([colX(c, e.m) + BW, c.gKTop - c.hK / 2, 0], [e.x + BW, e.y - c.gH / 2, 0], [1.0 + 0.55 * e.r, 0, 0.6],
+          { col: PAL.K, lw: 1.8, glow: 9, a: a }, up);
+      }
+    }
+    // one score product (step 11)
+    a = ab(T, 11.28, 11.45, 12.0, 12.2);
+    lab(S, [sc1.x0 - 0.15, sc1.yTop - c.gH / 2, -HD], 'Q_1 ' + shp(RS(c), c.R, 128), PAL.Q, { a: a, al: 'right', bl: 'middle', ws: 0.36, mem: c.A });
+    lab(S, [sc1.x0, sc1.yTop + 0.75, -HD], 'K_1^T, transposed ' + shp2('128', 128, '16+q', c.KR), PAL.K, { a: a, ws: 0.36, mem: true });
+    lab(S, [sc1.x0, sc1.yTop - c.gH - 0.2, 0.05], 'scores_1 ' + shp2(RS(c), c.R, '16+q', c.KR), PAL.S, { a: a, bl: 'top', ws: 0.36, mem: true });
+    var qv = toy('q', 1, r), kv = toyK(c, 1, 9);
+    hudLines(S, [['scores_1[' + c.R + ', 10] = Q_1[' + c.R + ', :] · K_1[10, :]', PAL.S, 15],
+      [vecText(qv, 128) + ' · ' + vecText(kv, 128) + ' = ' + f2(rawScore(c, 1, r, 9)) + ' (128 products)', '#f2f2f2', 15],
+      ['toy numbers; shapes are real', '#9a9a9a', 12, 'u']], ab(T, 11.32, 11.45, 12.0, 12.2));
+    // all 32 score products (step 12)
+    hudLines(S, [['score products: ' + scoreCount(T) + ' / 32', PAL.S, 17],
+      ['solid K_m^T on the first cube of a column; dashed: the same K_m^T reused by the other 3', '#cfcfcf', 13, 'u']], ab(T, 12.0, 12.15, 13.0, 13.2));
+    // mask (step 13)
+    a = ab(T, 13.45, 13.65, 14.0, 14.2);
+    var mk = c.A ? (c.R * (c.R - 1) / 2) : (c.q * (c.q - 1) / 2), tot = c.R * c.KR;
+    lab(S, [sc1.x0 + 16 * SC / 2, sc1.yTop + 0.12, 0.05], '16 memory columns', PAL.M, { a: a, al: 'center', ws: 0.3, bg: '#0b0b0b' });
+    if (c.A) lab(S, [sc1.x0 - 0.15, sc1.yTop - 8 * RH, 0.05], '16 memory rows', PAL.M, { a: a, al: 'right', bl: 'middle', ws: 0.3, bg: '#0b0b0b' });
+    hudLines(S, [['scores_n / sqrt(128) + causal mask: masked cells per scores_n = ' + mk + ' of ' + tot, PAL.S, 16],
+      [c.A ? 'row i sees columns 1..i' : 'question row i sees all 16 memory columns and question columns 1..i', '#cfcfcf', 13, 'u']], ab(T, 13.4, 13.6, 14.0, 14.2));
+    // softmax (step 14)
+    a = ab(T, 14.55, 14.75, 15.0, 15.2);
+    var pr = probRow(c, 1, r, c.KR), sum = 0;
+    for (i = 0; i < c.KR; i++) sum += pr[i];
+    var rowF = E.fsub(sc1.C, 0, (c.R - 1) / c.R, 1, 1);
+    outline(S, rowF, '#ffffff', a, 1.8, 10, 0.06);
+    lab(S, add(E.fat(rowF, 1, 0.5), [0.2, 0, 0]), 'row sum = ' + f2(sum), '#ffffff', { a: a, bl: 'middle', ws: 0.32, bg: '#0b0b0b', mem: true });
+    hudLines(S, [['P_n = softmax(scores_n / sqrt(128) + mask), row by row', PAL.S, 16],
+      ['P_1 row ' + c.R + ': ' + vecText(pr, c.KR) + ', row sum = ' + f2(sum), '#f2f2f2', 14],
+      ['toy numbers; shapes are real', '#9a9a9a', 12, 'u']], ab(T, 14.5, 14.7, 15.0, 15.2));
+    // one value product (step 15)
+    a = ab(T, 15.45, 15.6, 16.0, 16.2);
+    lab(S, [cc1.x0 - 0.15, cc1.yTop - c.gH / 2, -cc1.d], 'P_1 ' + shp2(RS(c), c.R, '16+q', c.KR), PAL.S, { a: a, al: 'right', bl: 'middle', ws: 0.34, mem: true });
+    lab(S, [cc1.x0 + 0.45, cc1.yTop + 0.45, -cc1.d], 'V_1 ' + shp('16+q', c.KR, 128), PAL.V, { a: a, ws: 0.34, mem: true });
+    lab(S, [cc1.x0 + BW + 0.35, cc1.yTop - c.gH / 2, 0.05], 'context_1\n' + shp(RS(c), c.R, 128), PAL.C, { a: a, bl: 'middle', ws: 0.34, bg: '#0b0b0b', mem: c.A });
+    var vcol = new Float64Array(c.KR), cv = 0;
+    for (i = 0; i < c.KR; i++) { vcol[i] = toyV(c, 1, i)[0]; cv += pr[i] * vcol[i]; }
+    hudLines(S, [['context_1[' + c.R + ', 1] = P_1[' + c.R + ', :] · V_1[:, 1]', PAL.C, 15],
+      [vecText(pr, c.KR) + ' · ' + vecText(vcol, c.KR) + ' = ' + f2(cv) + ' (' + c.KR + ' products)', '#f2f2f2', 15],
+      ['toy numbers; shapes are real', '#9a9a9a', 12, 'u']], ab(T, 15.52, 15.62, 16.0, 16.2));
+    // all 32 value products (step 16)
+    hudLines(S, [['value products: ' + valueCount(T) + ' / 32', PAL.C, 17],
+      ['V_m with m = ceil(n/4): solid on the first cube, dashed: reused by the other 3', '#cfcfcf', 13, 'u']], ab(T, 16.0, 16.15, 17.0, 17.2));
+    // join (step 17)
+    a = ab(T, 17.78, 17.95, 18.0, 18.25);
+    brackets(S, fQ(c), a);
+    lab(S, above(fQ(c), 0.22), 'context (' + RS(c) + ', 128×32=4096) = (' + c.R + ', 4096) ← (' + c.R + ', 128) * (1, 32)', PAL.C, { a: a, ws: 0.48, mem: c.A });
+  }
+  // ===================== track: W_O, residual, FFN, next layer's X (step 18) =====================
+  function trWO(S, c, T) {
+    if (T < 18 || T >= 19.35) return;
+    var p = T - 18, out = 1 - E.ss(T, 19.0, 19.3);
+    var cf = cube(QX, c.yX, 0, 9.6, c.hX, 9.6);
+    var h = E.es(p, 0.04, 0.22);
+    var fc = E.flerp(fQ(c), cf.A, h, [0.5, 0.5]);
+    drawMat(S, c, MC(c), fc, { a: out, flip: false });
+    var jl = 1 - E.ss(T, 18.0, 18.25);
+    brackets(S, fQ(c), jl);
+    lab(S, above(fQ(c), 0.22), 'context (' + RS(c) + ', 128×32=4096) = (' + c.R + ', 4096) ← (' + c.R + ', 128) * (1, 32)', PAL.C, { a: jl, ws: 0.48, mem: c.A });
+    lab(S, [QX - 0.3, c.yX + 0.25, -9.6], 'context ' + shp(RS(c), c.R, 4096), PAL.C, { a: out * E.ss(h, 0.7, 1), al: 'right', bl: 'bottom', mem: c.A });
+    var dn = E.es(p, 0.04, 0.22);
+    var fW = E.fmove(cf.B, [0, 3.2 * (1 - dn), 0]);
+    var wa = E.ss(p, 0.04, 0.16) * out;
+    drawMat(S, c, MW(32, 9), fW, { a: wa, flip: false });
+    lab(S, add(E.fat(fW, 1, 0), [0.3, 0.05, 0]), 'W_O (4096 x 4096)', PAL.W, { a: wa, ws: 0.5 });
+    wire(S, QX, c.yX, 0, 9.6, c.hX, 9.6, E.ss(p, 0.06, 0.2) * out);
+    var fill = E.es(p, 0.22, 0.46), Mo = MO(c, 10), M2 = MO(c, 11);
+    if (fill < 0.999) {
+      drawMat(S, c, Mo, cf.C, { st: 'empty', a: E.ss(p, 0.12, 0.22) * (1 - E.ss(fill, 0.9, 1)), flip: false });
+      sweepMat(S, c, Mo, cf.C, fill, { flip: false });
+    } else drawMat(S, c, Mo, cf.C, { a: out, flip: false });
+    lab(S, [QX + 4.8, c.yX - c.hX - 0.35, 0.1], 'out = context @ W_O ' + shp(RS(c), c.R, 4096), '#dddddd', { a: E.ss(p, 0.2, 0.3) * out, bl: 'top', al: 'center', mem: c.A, min: 13 });
+    // a copy of out passes the FFN box and becomes the next layer's X
+    var sl = E.es(p, 0.6, 0.86), xo = E.mix(QX, 31, sl);
+    var fo = E.front(xo, c.yX, 0.9 * Math.sin(Math.PI * sl), 9.6, c.hX);
+    if (fill >= 0.999 && sl > 0) {
+      var x2 = E.ss(p, 0.7, 0.78);
+      drawMat(S, c, Mo, fo, { a: out * (1 - x2), b: 0.03 });
+      drawMat(S, c, M2, fo, { a: out * x2, b: 0.04 });
+      brackets(S, fo, out * E.ss(p, 0.84, 0.92));
+    }
+    var ra = E.ss(p, 0.44, 0.54) * out;
+    drawMat(S, c, MX(c), fX(c), { a: 0.45 * ra });
+    brackets(S, fX(c), 0.45 * ra);
+    lab(S, above(fX(c), 0.22), 'X (this layer\'s input)', PAL.T, { a: 0.8 * ra, mem: c.A });
+    if (ra > 0) {
+      S.arc([9.6, c.yX - c.hX / 2, 0], [QX, c.yX - c.hX / 2, 0], [0, -0.2, 2.2], { col: '#dddddd', lw: 1.6, glow: 8, a: ra }, E.es(p, 0.46, 0.56));
+      lab(S, [(9.6 + QX) / 2, c.yX + 0.4, 1.6], '+ residual', '#f2f2f2', { a: ra, al: 'center', ws: 0.5 });
+    }
+    var fa = E.ss(p, 0.5, 0.6) * out;
+    S.box([24.6, c.yX - c.hX - 0.5, -1.6], [28.4, c.yX + 0.5, 1.6], { fill: 'rgba(200,205,215,0.09)', edge: 'rgba(255,255,255,0.38)', a: fa });
+    lab(S, [26.5, c.yX + 0.85, 0], 'FFN', '#f2f2f2', { a: fa, al: 'center', ws: 0.62 });
+    var fl = E.ss(p, 0.86, 0.96) * out;
+    lab(S, above(fo, 0.22), 'X (layer 2) ' + shp(RS(c), c.R, 4096), PAL.T, { a: fl, mem: c.A, min: 13 });
+    lab(S, [35.8, c.yX - c.hX - 0.35, 0], c.A ? 'memory rows: recomputed per layer, or K, V cached' : 'the next layer adds its own stored K_mem, V_mem rows',
+      PAL.M, { a: fl, bl: 'top', ws: 0.5, al: 'center' });
+  }
+
+  // ===================== track: all 32 layers, summary (steps 19, 20) =====================
+  function trLayers(S, c, T) {
+    if (T < 19.2) return;
+    var bx = layersBX(T), a = ab(T, 19.25, 19.38, 19.95, 20.15), i;
+    if (a > 0) {
+      var fr = bundleFrames(bx, c.A ? [16, c.q] : [c.q]);
+      if (c.A) {
+        drawMat(S, c, MXm(), fr[0], { a: a, lod: 0 });
+        drawMat(S, c, MXq(c), fr[1], { a: a, lod: 0 });
+        outline(S, fr[0], PAL.M, a, 1.6, 12, 0.03);
+      } else drawMat(S, c, MXq(c), fr[0], { a: a, lod: 0 });
+      lab(S, add(fr[0].o, [0, 0.25, 0]), c.A ? '(16+q) = ' + c.KR + ' rows' : 'q = ' + c.q + (c.q === 1 ? ' row' : ' rows'), c.A ? PAL.M : PAL.T,
+        { a: a, ws: 0.45, al: 'center', mem: c.A });
+    }
+    if (!c.A) {
+      for (i = 0; i < 32; i++) {
+        var on = T >= 20 ? 1 : E.clamp((bx - slabX(i) + 0.6) / 1.2, 0, 1);
+        if (on <= 0) continue;
+        var x = slabX(i), act = T < 20 ? Math.max(0, 1 - Math.abs(bx - x) / 1.3) : 0;
+        S.line([[x, 12.55, 0], [x, SY0 - 0.05, 0]], { col: PAL.M, lw: 1.3 + act, glow: act > 0 ? 10 : 0, a: on * (0.6 + 0.4 * act) });
+        if (act > 0) { outline(S, pairF(i).K, PAL.M, act, 1.6, 10, 0.05); outline(S, pairF(i).V, PAL.M, act, 1.6, 10, 0.05); }
+      }
+    }
+    var s19 = ab(T, 19.55, 19.8, 20.0, 20.2);
+    if (c.A) lab(S, [slabX(16), SY0 - 2.4, 0], 'the 16 memory rows are recomputed in each layer, or their K, V cached once (2 MiB)', PAL.M, { a: s19, al: 'center', bl: 'top', ws: 0.75, max: 22, min: 13, bg: '#0b0b0b' });
+    else lab(S, [slabX(0) - 0.6, 7.7, 0], 'each layer reads its own stored K_mem, V_mem pair: nothing recomputed', PAL.M, { a: s19, bl: 'top', ws: 0.7, max: 21, min: 13 });
+    var s20 = E.ss(T, 20.25, 20.6);
+    if (s20 > 0) {
+      if (c.A) {
+        lab(S, [10.4, 9.2, 0], '128 KiB', PAL.M, { a: s20, ws: 1.4, max: 34, min: 16, bl: 'middle' });
+        S.arc([9.6, 11.0, 0], [slabX(0) - 0.4, 16.5, 2.5], [1.2, 2.0, 1.2], { col: PAL.M, lw: 2, glow: 10, a: s20 }, E.es(T, 20.25, 20.6));
+        lab(S, [10.4, 11.5, 0], 'enters once as 16 input rows', PAL.M, { a: s20, ws: 0.6, max: 20, min: 12, bl: 'middle' });
+        lab(S, [slabX(23), SY0 - 2.4, 0], 'per question: 16 extra rows in Q, K, V, scores, context; or K, V cached once (2 MiB)', PAL.M,
+          { a: s20, al: 'center', bl: 'top', ws: 0.62, max: 20, min: 13, bg: '#0b0b0b' });
+      } else {
+        lab(S, [slabX(31) + 1.0, 11.6, 0], '2 MiB', PAL.M, { a: s20, ws: 1.4, max: 34, min: 16, bl: 'middle' });
+        lab(S, [slabX(0) - 0.6, 7.7, 0], 'stored per layer, never recomputed', PAL.M, { a: s20, bl: 'top', ws: 0.7, max: 21, min: 13 });
+        lab(S, [slabX(0) - 0.6, 6.4, 0], 'only K and V get the 16 rows; Q, the score rows and context keep q rows', '#dddddd',
+          { a: s20, bl: 'top', ws: 0.6, max: 19, min: 13, mem: true });
+      }
+    }
+  }
+
+  function world(S, c, T) {
+    MEMO = !!c.memOnly;
+    trStack(S, c, T); trWrite(S, c, T); trStore(S, c, T); trQuestion(S, c, T); trX(S, c, T);
+    trQKV(S, c, T); trUpper(S, c, T); trHeads(S, c, T); trWO(S, c, T); trLayers(S, c, T);
+  }
+
+  // ===================== the 21 steps =====================
+  var IDS = ['intro', 'write', 'store', 'question', 'X', 'Q', 'K', 'V', 'mem_kv', 'split', 'pair', 'score1', 'score32',
+    'mask', 'softmax', 'ctx1', 'ctx32', 'join', 'wo', 'layers', 'summary'];
+  function mskd(c) { return c.A ? c.R * (c.R - 1) / 2 : c.q * (c.q - 1) / 2; }
+  var TITLES = [
+    'LLaMA-3-8B: 32 frozen layers',
+    'Write time, once per text',
+    function (c) { return c.A ? 'Write time: keep the last layer at the 16 positions' : 'Write time: keep K, V of the 16 positions in every layer'; },
+    'Read time: question -> emb (q, 4096)',
+    function (c) { return c.A ? 'X = [emb_pref ; emb], (16+q, 4096)' : 'X = emb, (q, 4096): question only'; },
+    'Q ← X @ W_Q',
+    function (c) { return c.A ? 'K ← X @ W_K' : 'K_new ← (q, 1024) ← (q x 4096) @ (4096 x 1024)'; },
+    function (c) { return c.A ? 'V ← X @ W_V' : 'V_new ← (q, 1024) ← (q x 4096) @ (4096 x 1024)'; },
+    function (c) { return c.A ? 'the 16 cyan rows of Q, K, V come from the 16 memory rows of X' : 'K ← [K_mem ; K_new], V ← [V_mem ; V_new]: (16+q, 1024)'; },
+    'split heads',
+    'pair heads: m = ceil(n/4)',
+    'one pair: scores_1 ← Q_1 @ K_1^T',
+    'all 32: scores_n ← Q_n @ K_m^T, m = ceil(n/4) (x32)',
+    'scale and mask: scores / sqrt(128) + causal mask',
+    'softmax per row -> P_n',
+    'one pair: context_1 ← P_1 @ V_1',
+    'all 32: context_n ← P_n @ V_m, m = ceil(n/4)',
+    function (c) { return 'context (' + RS(c) + ', 128×32=4096) ← (' + RS(c) + ', 128) * (1, 32)'; },
+    '× W_O (4096 x 4096), + residual, FFN -> next layer\'s X',
+    'all 32 layers',
+    'where the memory lives'
+  ];
+  var RULES = [
+    function (c) { return c.A ? 'memory = 16 soft tokens, enter once as input rows' : 'memory = K, V of 16 tokens, stored for every layer'; },
+    function (c) { return c.A ? 'encoder = LLaMA-3-8B + LoRA (trained once, before use) over n text tokens + 16 compression tokens' : 'encoder = frozen LLaMA-3-8B-Instruct + trainable LoRA (rank 64) over n text tokens + 16 compression tokens'; },
+    function (c) { return c.A ? 'emb_pref = last layer output at the 16 positions ∈ R^(16 x 4096): 65,536 numbers x 2 bytes = 128 KiB' : 'K_mem, V_mem ∈ R^(16 x 1024) from every layer: 32 x 2 x (16, 1024) = 1,048,576 numbers x 2 bytes = 2 MiB, 16 x more'; },
+    function (c) { return 'emb ∈ R^(q x 4096) = R^(' + c.q + ' x 4096): the question\'s embedding rows'; },
+    function (c) { return c.A ? 'X = [emb_pref ; emb], (16+q, 4096) = (' + c.R + ', 4096)' : 'X = emb, (q, 4096) = (' + c.q + ', 4096): question only'; },
+    function (c) { return 'Q ← (' + RS(c) + ', 4096) = (' + c.R + ', 4096) ← (' + c.R + ' x 4096) @ (4096 x 4096)'; },
+    function (c) { return c.A ? 'K ← (16+q, 1024) = (' + c.R + ', 1024) ← (' + c.R + ' x 4096) @ (4096 x 1024)' : 'K_new ← (q, 1024) = (' + c.q + ', 1024) ← (' + c.q + ' x 4096) @ (4096 x 1024)'; },
+    function (c) { return c.A ? 'V ← (16+q, 1024) = (' + c.R + ', 1024) ← (' + c.R + ' x 4096) @ (4096 x 1024)' : 'V_new ← (q, 1024) = (' + c.q + ', 1024) ← (' + c.q + ' x 4096) @ (4096 x 1024)'; },
+    function (c) { return c.A ? 'rows 1..16 of Q, K, V ← the 16 memory rows of X @ W_Q, W_K, W_V, computed again in every layer; X\'s memory rows are emb_pref in layer 1 and the previous layer\'s output in layers 2 to 32' : 'K ← [K_mem ; K_new] = (16+q, 1024) = (' + c.KR + ', 1024), V the same; K_mem, V_mem read from storage'; },
+    function (c) { return 'Qn ← (' + RS(c) + ', 4096/32=128) = (' + c.R + ', 128), n ∈ {1, 2, ..., 32}; Km ← (16+q, 1024/8=128) = (' + c.KR + ', 128), m ∈ {1, 2, ..., 8}; Vm the same'; },
+    function () { return 'Q head n uses K head m = ceil(n/4): 32 products, not 32 x 8 = 256; *reuse K matrix 4 times to multiply 32 matrixes'; },
+    function (c) { return 'scores ← (' + RS(c) + ', 16+q) = (' + c.R + ', ' + c.KR + ') ← (' + c.R + ' x 128) @ (128 x ' + c.KR + '); *second multiplied matrix Km is transposed'; },
+    function (c) { return 'scores_n ← (' + c.R + ', ' + c.KR + ') ← (' + c.R + ' x 128) @ (128 x ' + c.KR + ') (x32), K_m with m = ceil(n/4); *reuse K matrix 4 times to multiply 32 matrixes'; },
+    function (c) { return (c.A ? 'row i sees columns 1..i' : 'question row i sees all 16 memory columns and question columns 1..i') + ': masked ' + mskd(c) + ' of ' + (c.R * c.KR) + ' cells per scores_n'; },
+    function (c) { return 'P_n = softmax(scores_n / sqrt(128) + mask), row by row: (' + c.R + ', ' + c.KR + '), each row sums to 1'; },
+    function (c) { return 'context_n ← (' + RS(c) + ', 128) = (' + c.R + ', 128) ← (' + c.R + ' x ' + c.KR + ') @ (' + c.KR + ', 128)'; },
+    function (c) { return 'context_n ← (' + c.R + ', 128) ← (' + c.R + ' x ' + c.KR + ') @ (' + c.KR + ', 128) (x32, V_m with m = ceil(n/4))'; },
+    function (c) { return 'context (' + RS(c) + ', 128×32=4096) = (' + c.R + ', 4096) ← (' + c.R + ', 128) * (1, 32)'; },
+    function (c) { return 'out ← (' + c.R + ', 4096) ← (' + c.R + ' x 4096) @ (4096 x 4096); + residual, FFN -> next layer\'s X (' + c.R + ', 4096); ' + (c.A ? 'the 16 memory rows are recomputed in every layer; under the causal mask they never see the question, so their K, V could be cached once per user' : 'the next layer adds its own stored K_mem, V_mem rows'); },
+    function (c) { return c.A ? 'the (16+q) = ' + c.R + '-row bundle passes all 32 layers; 16 memory rows recomputed in each, the same for every question, so cacheable (2 MiB)' : 'the q = ' + c.q + '-row bundle passes all 32 layers; each layer reads its own K_mem, V_mem (16, 1024)'; },
+    function (c) { return c.A ? '128 KiB stored; the frozen model makes every layer\'s K, V from these 16 input rows, per question (16 extra rows in Q, K, V, scores and context) or once if cached (2 MiB, as 500x)' : '2 MiB, stored per layer: the LoRA encoder wrote every layer\'s K, V directly; only K and V get the 16 rows; Q, the score rows and context keep q rows'; }
+  ];
+  // rows of the shape table highlighted per step (0 X, 1 Q, 2 K V, 3 Qn, 4 Km Vm, 5 scores, 6 masked, 7 context_n, 8 context, 9 stored, 10 recomputed, 11 products)
+  var HL = [[9], [9], [9], [0], [0], [1], [2], [2], [2, 10], [3, 4], [3, 4, 11], [5], [5, 11], [6], [5], [7], [7, 11], [8], [8, 10], [10, 9], [9, 10]];
+
+  function cv(t, w, h, yaw, pitch, a, fov) { fov = fov || 0.62; return { target: t, dist: E.fitDist(w, h, a, fov), yaw: yaw, pitch: pitch, fov: fov }; }
+  // the whole head grid, with room at the bottom for the stage text; a narrow field of view (fov) shows every
+  // cube of the grid from nearly the same angle
+  function camGrid(c, a, yaw, pitch, extra, fov) {
+    var w = gridRight(c) + 1.6, yb = gridBottom(c) - 0.6, yt = c.gKTop + 2.6, h = yt - yb;
+    var g = cv([w / 2, (yt + yb) / 2 - 0.07 * h, 0], w + 2.5, h * 1.18 + 1, yaw, pitch, a, fov);
+    g.dist *= (extra || 1) * (1 + 0.28 * Math.abs(yaw));
+    return g;
+  }
+  var CAMS = [
+    function (c, a) { return cv([21.6, 18.4, 0], 44, 12.5, -0.42, 0.18, a); },
+    function (c, a) { return cv([21.6, 18.2, 0], 44, 12.5, -0.4, 0.18, a); },
+    function (c, a) { return c.A ? cv([19.6, 15.2, 0], 46, 18.5, -0.2, 0.1, a) : cv([21.6, 15.6, 0], 45, 17.5, -0.2, 0.1, a); },
+    function (c, a) { return cv([4.0, c.yQ - c.q * RH / 2 - 0.1, 0], 14, Math.max(c.q * CHIP.pitch, 1) + 3.4, -0.1, 0.07, a); },
+    function (c, a) { return c.A ? cv([4.8, 3.2, 0], 14, 23, -0.1, 0.05, a) : cv([4.4, c.yQ - c.q * RH / 2 + 0.2, 0], 13.5, 6 + c.q * RH, -0.1, 0.07, a); },
+    // 500xCompressor's X has only q rows: its cubes are flat slabs, framed closer
+    function (c, a) { return c.A ? cv([4.6, c.yX - c.hX / 2 + 0.6, -4.6], 25, 17, -0.6, 0.42, a) : cv([4.4, c.yX - c.hX / 2 - 0.3, -4.6], 19.5, 11.5, -0.6, 0.46, a); },
+    function (c, a) { return c.A ? cv([1.7, c.yX - c.hX / 2 + 0.6, -4.6], 20, 14, -0.72, 0.38, a) : cv([1.5, c.yX - c.hX / 2 - 0.1, -4.6], 16, 10, -0.72, 0.44, a); },
+    function (c, a) { return c.A ? cv([1.7, c.yX - c.hX / 2 + 0.6, -4.6], 20, 14, -0.72, 0.38, a) : cv([1.5, c.yX - c.hX / 2 - 0.1, -4.6], 16, 10, -0.72, 0.44, a); },
+    function (c, a) { return c.A ? cv([21.8, 0.8, 0], 50, 15, -0.04, 0.04, a) : cv([22.4, 4.6, 0], 51, 21, -0.04, 0.04, a); },
+    function (c, a) { return cv([27.4, -1.0, 0], 38.5, 12.5, -0.04, 0.04, a); },
+    function (c, a) { return camGrid(c, a, -0.04, 0.03); },
+    function (c, a) { var e = cell(c, 1); return cv([e.x + c.gW / 2 - 0.2, e.y - c.gH / 2 + 0.45, -0.75], c.gW + 5, c.gH + 4.6, -0.5, 0.3, a); },
+    function (c, a) { return camGrid(c, a, -0.12, 0.38); },
+    function (c, a) { var e = cell(c, 1); return cv([e.x + c.gW / 2 - 0.15, e.y - c.gH / 2 + 0.2, 0], c.gW + 1.6, c.gH + 1.9, -0.05, 0.03, a); },
+    function (c, a) { var e = cell(c, 1); return cv([e.x + c.gW / 2 + 0.25, e.y - c.gH / 2 + 0.2, 0], c.gW + 2.2, c.gH + 1.9, -0.05, 0.03, a); },
+    function (c, a) { var e = cell(c, 1), d = c.KR * SC; return cv([e.x + 0.4, e.y - c.gH / 2 + 0.6, -d / 2], d + 5.5, c.gH + 5, -0.6, 0.46, a); },
+    function (c, a) { return camGrid(c, a, -0.42, c.A ? 0.36 : 0.5, 1, 0.3); },
+    function (c, a) { return c.A ? cv([16.8, -3.0, 0], 28, 15, -0.05, 0.04, a) : cv([16.8, c.yX - c.hX / 2 + 0.3, 0], 15, 6.5, -0.05, 0.04, a); },
+    function (c, a) { var g = cv([18.8, c.yX - c.hX / 2 + 0.6, -2.6], 50.5, 16, -0.32, 0.24, a); g.dist *= 1.04; return g; },
+    function (c, a) { return cv([20.4, 15.6, 0], 45, 18.5, -0.32, 0.14, a); },
+    function (c, a) { return cv([20.4, 15.2, 0], 47, 19.5, -0.18, 0.09, a); }
+  ];
+
+  var STEPS = IDS.map(function (id, k) {
+    return {
+      id: id, k: k,
+      title: function (c) { var t = TITLES[k]; return typeof t === 'function' ? t(mk(c)) : t; },
+      rule: function (c) { return RULES[k](mk(c)); },
+      hl: HL[k],
+      cam: function (c, aspect) { return CAMS[k](mk(c), aspect); },
+      draw: function (S, ctx) { mk(ctx); world(S, ctx, k + ctx.p); }
+    };
+  });
+
+  return {
+    STEPS: STEPS, N: STEPS.length, mk: mk, PAL: PAL, scoreCount: scoreCount, valueCount: valueCount, mskd: mskd,
+    world: world
+  };
+})();
+
+'use strict';
+/* ui.js: one state from initial(), the ACTS map, act() with back and reset before the snapshot push,
+   render() from state, easing of the shown time (requestAnimationFrame only for drawing), play mode,
+   keyboard, mouse orbit / zoom / pan, sidebar readouts, shape table, counters, history, drive hook, ?t= params. */
+(function () {
+  var E = ENG, ST = STORY, N = ST.N;
+  var cv = document.getElementById('stage'), g = cv.getContext('2d');
+  function $(id) { return document.getElementById(id); }
+  var NAMES = { icae: 'MY-ICAE MIX', '500x': '500xCompressor' };
+  var TAGS = { icae: 'MIX', '500x': '500x' };
+
+  function initial() {
+    return { t: 0, method: '500x', q: 4, mem: false, playing: false,
+      hist: [{ k: 0, m: '500x' }] };
+  }
+  var state = initial();
+  var past = [];
+  var shown = state.t, tween = null, driving = false;
+  var speed = 1, SPEEDS = [0.25, 0.5, 1, 2, 4];
+  var camOff = { yaw: 0, pitch: 0, zoom: 1, px: 0, py: 0 }, camEase = null;
+
+  function dispStep(t) { return Math.max(0, Math.min(N - 1, Math.ceil(t - 1e-9) - 1)); }
+  function noteHist(s) {
+    var k = dispStep(s.t), last = s.hist[s.hist.length - 1];
+    if (!last || last.k !== k || last.m !== s.method) {
+      s.hist.push({ k: k, m: s.method });
+      if (s.hist.length > 8) s.hist.shift();
+    }
+  }
+
+  var ACTS = {
+    next: function (s) { s.playing = false; s.t = Math.min(N, Math.floor(s.t + 1e-9) + 1); },
+    prev: function (s) { s.playing = false; s.t = Math.max(0, Math.ceil(s.t - 1e-9) - 1); },
+    fwd: function (s) { s.playing = false; s.t = Math.min(N, Math.round(s.t * 10 + 1) / 10); },
+    bwd: function (s) { s.playing = false; s.t = Math.max(0, Math.round(s.t * 10 - 1) / 10); },
+    home: function (s) { s.playing = false; s.t = 0; },
+    end: function (s) { s.playing = false; s.t = N; },
+    // starting play continues from the picture on screen (a next/prev tween may still be running)
+    play: function (s) { if (!s.playing) s.t = s.t >= N - 1e-9 ? 0 : E.clamp(shown, 0, N); s.playing = !s.playing; },
+    method: function (s) { s.method = s.method === 'icae' ? '500x' : 'icae'; },
+    qplus: function (s) { s.q = Math.min(8, s.q + 1); },
+    qminus: function (s) { s.q = Math.max(1, s.q - 1); },
+    mem: function (s) { s.mem = !s.mem; }
+  };
+
+  function act(name) {
+    if (name === 'back') { if (past.length) { state = past.pop(); state.playing = false; } startTween(); return render(); }
+    if (name === 'reset') { past.length = 0; state = initial(); startTween(); return render(); }
+    if (!ACTS[name]) { console.error('unknown act: ' + name); return; }
+    var s0 = structuredClone(state);
+    s0.playing = false;                    // undo never restores a running clock
+    ACTS[name](state);
+    var same = state.t === s0.t && state.method === s0.method && state.q === s0.q && state.mem === s0.mem && state.playing === s0.playing;
+    if (!same) { past.push(s0); noteHist(state); }   // a click that changes nothing leaves no undo entry
+    startTween();
+    render();
+  }
+
+  // ---------- time easing and play (rAF only draws) ----------
+  function startTween() {
+    if (driving) { shown = state.t; tween = null; return; }
+    if (state.playing) { tween = null; kick(); return; }
+    var d = Math.abs(state.t - shown);
+    if (d < 1e-6) { tween = null; return; }
+    var dur = d <= 1.05 ? 900 * Math.max(0.25, d) : Math.min(2200, 900 + 300 * (d - 1));
+    tween = { from: shown, to: state.t, t0: performance.now(), dur: dur, lin: d <= 1.05 };
+    kick();
+  }
+  var raf = 0, lastTs = 0;
+  function kick() { if (!raf) raf = requestAnimationFrame(loop); }
+  function loop(ts) {
+    raf = 0;
+    var dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0, busy = false;
+    lastTs = ts;
+    if (state.playing) {
+      state.t = Math.min(N, state.t + dt * 0.5 * speed);
+      shown = state.t;
+      noteHist(state);
+      if (state.t >= N) state.playing = false;
+      busy = state.playing;
+      renderStatic();
+    } else if (tween) {
+      var u = Math.min(1, (ts - tween.t0) / tween.dur);
+      var e = tween.lin ? (0.35 * u + 0.65 * E.sm(u)) : E.ease(u);
+      shown = tween.from + (tween.to - tween.from) * e;
+      if (u >= 1) { shown = tween.to; tween = null; } else busy = true;
+    }
+    if (camEase) {
+      var v = Math.min(1, (ts - camEase.t0) / 450), k = E.sm(v);
+      camOff = { yaw: camEase.f.yaw * (1 - k), pitch: camEase.f.pitch * (1 - k), zoom: Math.exp(Math.log(camEase.f.zoom) * (1 - k)),
+        px: camEase.f.px * (1 - k), py: camEase.f.py * (1 - k) };
+      if (v >= 1) { camEase = null; camOff = { yaw: 0, pitch: 0, zoom: 1, px: 0, py: 0 }; } else busy = true;
+    }
+    renderDynamic();
+    draw();
+    if (busy) raf = requestAnimationFrame(loop); else lastTs = 0;
+  }
+
+  // ---------- camera ----------
+  function ctxAt(t) {
+    var k = dispStep(t), p = t <= 0 ? 0 : E.clamp(t - k, 0, 1);
+    return { k: k, c: { method: state.method, q: state.q, p: p, memOnly: state.mem } };
+  }
+  function poseAt(t, c, aspect) {
+    var k = dispStep(t), p = t <= 0 ? 0 : E.clamp(t - k, 0, 1);
+    var cur = ST.STEPS[k].cam(c, aspect);
+    if (k === 0) return cur;
+    var prev = ST.STEPS[k - 1].cam(c, aspect), u = E.ease(E.seg(p, 0, 0.4));
+    return { target: E.mix3(prev.target, cur.target, u), dist: Math.exp(E.mix(Math.log(prev.dist), Math.log(cur.dist), u)),
+      yaw: E.mix(prev.yaw, cur.yaw, u), pitch: E.mix(prev.pitch, cur.pitch, u), fov: E.mix(prev.fov || 0.62, cur.fov || 0.62, u) };
+  }
+  function withOffsets(pose, W, H) {
+    var cam = { target: pose.target.slice(), dist: pose.dist * camOff.zoom, yaw: pose.yaw + camOff.yaw,
+      pitch: E.clamp(pose.pitch + camOff.pitch, -1.35, 1.35), fov: pose.fov };
+    if (camOff.px || camOff.py) {
+      var V0 = E.view(pose, W, H);
+      cam.target = E.add(cam.target, E.add(E.mul(V0.right, camOff.px), E.mul(V0.up, camOff.py)));
+    }
+    return cam;
+  }
+
+  // ---------- drawing ----------
+  var lastView = null;
+  function renderScene(gc, W, H, dpr, t, method, q, mem, offsets) {
+    gc.setTransform(dpr, 0, 0, dpr, 0, 0);
+    gc.globalAlpha = 1;
+    gc.fillStyle = '#0b0b0b';
+    gc.fillRect(0, 0, W, H);
+    var k = dispStep(t), c = { method: method, q: q, p: t <= 0 ? 0 : E.clamp(t - k, 0, 1), memOnly: mem };
+    var pose = poseAt(t, c, W / H);
+    var V = E.view(offsets ? withOffsets(pose, W, H) : pose, W, H);
+    var S = new E.Scene(V, gc, dpr);
+    ST.STEPS[k].draw(S, c);
+    S.flush();
+    return V;
+  }
+  function draw() {
+    var W = Math.max(50, cv.clientWidth), H = Math.max(50, cv.clientHeight), dpr = window.devicePixelRatio || 1;
+    var bw = Math.round(W * dpr), bh = Math.round(H * dpr);
+    if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+    lastView = renderScene(g, W, H, dpr, shown, state.method, state.q, state.mem, true);
+  }
+  // continuity self-test (?selftest=1): renders just before and after each boundary, reports visible jumps
+  function selftest() {
+    var W = 480, H = 320, cs = [0, 1, 2].map(function () {
+      var e = document.createElement('canvas'); e.width = W; e.height = H;
+      return e.getContext('2d', { willReadFrequently: true });
+    });
+    var pts = [], k, bad = 0, n = 0, d = 0.0002;
+    for (k = 1; k < N; k++) pts.push(k);
+    pts = pts.concat([1.95, 2.0, 2.75, 3.9, 4.0, 4.75, 5.22, 6.16, 7.16, 8.16, 8.3, 8.8, 9.3, 10.3, 11.95, 15.95, 17.35, 17.85, 18.46, 19.3, 19.35]);
+    function px(t, m, q, i) { renderScene(cs[i], W, H, 1, t, m, q, false, false); return cs[i].getImageData(0, 0, W, H).data; }
+    function diff(a, b) {
+      var n2 = 0;
+      for (var i = 0; i < a.length; i += 4) {
+        if (Math.abs(a[i] - b[i]) > 48 || Math.abs(a[i + 1] - b[i + 1]) > 48 || Math.abs(a[i + 2] - b[i + 2]) > 48) n2++;
+      }
+      return n2 / (W * H);
+    }
+    ['icae', '500x'].forEach(function (m) {
+      [1, 4, 8].forEach(function (q) {
+        pts.forEach(function (t) {
+          var a = px(t - 3 * d, m, q, 0), b = px(t - d, m, q, 1), c = px(t + d, m, q, 2);
+          var before = diff(a, b), across = diff(b, c);
+          n++;
+          if (across > 2 * before + 0.0015) {
+            bad++;
+            console.error('continuity jump t=' + t + ' ' + m + ' q=' + q + ' across=' + (across * 100).toFixed(2) + '% before=' + (before * 100).toFixed(2) + '%');
+          }
+        });
+      });
+    });
+    console.warn('selftest done: ' + n + ' boundaries, ' + bad + ' jumps');
+  }
+  // frame-time probe (?perf=1): mid-step frames at the page's own size, textures warmed first
+  function perf() {
+    var W = Math.max(50, cv.clientWidth), H = Math.max(50, cv.clientHeight), dpr = window.devicePixelRatio || 1;
+    var e = document.createElement('canvas');
+    e.width = Math.round(W * dpr); e.height = Math.round(H * dpr);
+    var gc = e.getContext('2d', { willReadFrequently: true }), res = [];
+    ['icae', '500x'].forEach(function (m) {
+      for (var k = 0; k < N; k++) {
+        var t = k + 0.5;
+        renderScene(gc, W, H, dpr, t, m, 4, false, false);
+        var t0 = performance.now();
+        for (var r = 1; r <= 3; r++) { renderScene(gc, W, H, dpr, t + r * 0.004, m, 4, false, false); gc.getImageData(0, 0, 1, 1); }
+        res.push([(performance.now() - t0) / 3, m, t]);
+      }
+    });
+    res.sort(function (a, b) { return b[0] - a[0]; });
+    console.warn('perf ms/frame slowest: ' + res.slice(0, 6).map(function (w) { return w[1] + '@' + w[2] + '=' + w[0].toFixed(1); }).join(', ') +
+      '; median ' + res[Math.floor(res.length / 2)][0].toFixed(1) + '; textures ' + E.CACHE.size);
+  }
+
+  // ---------- sidebar ----------
+  function rowsFor(q) {
+    var A = 16 + q;
+    return [
+      ['X', '(' + A + ', 4096)', '(' + q + ', 4096)'],
+      ['Q', '(' + A + ', 4096)', '(' + q + ', 4096)'],
+      ['K, V', '(' + A + ', 1024)', '(' + q + ', 1024) computed + (16, 1024) stored = (' + A + ', 1024)'],
+      ['Qn (x32)', '(' + A + ', 128)', '(' + q + ', 128)'],
+      ['Km, Vm (x8)', '(' + A + ', 128)', '(' + A + ', 128)'],
+      ['scores_n (x32)', '(' + A + ', ' + A + ')', '(' + q + ', ' + A + ')'],
+      ['masked cells per scores_n', (A * (A - 1) / 2) + ' of ' + (A * A), (q * (q - 1) / 2) + ' of ' + (q * A)],
+      ['context_n (x32)', '(' + A + ', 128)', '(' + q + ', 128)'],
+      ['context joined', '(' + A + ', 4096)', '(' + q + ', 4096)'],
+      ['stored memory (16 bit)', '65,536 numbers = 128 KiB', '1,048,576 numbers = 2 MiB'],
+      ['memory rows recomputed per layer', '16 per question (0 if their K, V are cached: 2 MiB)', '0 (read from storage)'],
+      ['products per layer', '32 scores + 32 context', '32 scores + 32 context']
+    ];
+  }
+  var builtQ = -1;
+  function buildTable() {
+    var tb = $('tbody'), rows = rowsFor(state.q), html = '';
+    for (var i = 0; i < rows.length; i++) {
+      var d = rows[i][1] !== rows[i][2];
+      html += '<tr data-r="' + i + '"><td>' + rows[i][0] + '</td><td class="ca' + (d ? ' diff' : '') + '">' + rows[i][1] +
+        '</td><td class="cb' + (d ? ' diff' : '') + '">' + rows[i][2] + '</td></tr>';
+    }
+    tb.innerHTML = html;
+    builtQ = state.q;
+  }
+  var lastDyn = '';
+  function renderDynamic() {
+    var k = dispStep(shown), c = { method: state.method, q: state.q, p: 1, memOnly: state.mem };
+    var other = { method: state.method === 'icae' ? '500x' : 'icae', q: state.q, p: 1, memOnly: false };
+    var sc = ST.scoreCount(shown), vc = ST.valueCount(shown);
+    var key = [k, state.method, state.q, sc, vc, shown.toFixed(2)].join('|');
+    if (key === lastDyn) return;
+    lastDyn = key;
+    var S1 = ST.STEPS[k];
+    $('stepNo').textContent = (k + 1) + ' / ' + N;
+    $('stepId').textContent = S1.id;
+    $('tNow').textContent = 't = ' + shown.toFixed(2);
+    $('title').textContent = S1.title(c);
+    $('ruleCur').innerHTML = '<b>' + NAMES[state.method] + ':</b> ' + esc(S1.rule(c));
+    $('ruleOther').innerHTML = '<b>' + NAMES[other.method] + ':</b> ' + esc(S1.rule(other));
+    if (builtQ !== state.q) { buildTable(); $('qHead').textContent = String(state.q); }
+    var trs = $('tbody').children;
+    for (var i = 0; i < trs.length; i++) trs[i].className = S1.hl.indexOf(i) >= 0 ? 'hl' : '';
+    $('tbl').className = state.method === 'icae' ? 'mA' : 'mB';
+    var A = 16 + state.q, q = state.q, isA = state.method === 'icae';
+    $('cScore').textContent = sc + ' / 32';
+    $('cValue').textContent = vc + ' / 32';
+    $('cMask').innerHTML = cur(isA, (A * (A - 1) / 2) + ' of ' + (A * A), (q * (q - 1) / 2) + ' of ' + (q * A));
+    $('cStore').innerHTML = cur(isA, '128 KiB', '2 MiB');
+    $('cRec').innerHTML = cur(isA, '16 (0 if cached)', '0');
+    $('scrub').value = String(shown);
+  }
+  function cur(isA, a, b) {
+    return '<span class="' + (isA ? 'now' : 'dimv') + '">' + a + '</span> vs <span class="' + (isA ? 'dimv' : 'now') + '">' + b + '</span>';
+  }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function renderStatic() {
+    $('bPlay').textContent = (state.playing ? 'pause' : 'play') + ' (space)';
+    $('bA').className = state.method === 'icae' ? 'on' : '';
+    $('bB').className = state.method === '500x' ? 'on' : '';
+    $('bA').setAttribute('aria-pressed', state.method === 'icae');
+    $('bB').setAttribute('aria-pressed', state.method === '500x');
+    $('qVal').textContent = String(state.q);
+    $('bMem').className = state.mem ? 'on' : '';
+    $('bMem').setAttribute('aria-pressed', state.mem);
+    $('bSpeed').textContent = 'speed ' + speed + 'x (s)';
+    var h = '';
+    for (var i = state.hist.length - 1; i >= 0; i--) {
+      var e = state.hist[i];
+      h += '<li' + (i === state.hist.length - 1 ? ' class="last"' : '') + '><span class="hn">' + (e.k + 1) + '</span> ' + ST.STEPS[e.k].id +
+        ' <span class="ht ' + (e.m === 'icae' ? 'tA' : 'tB') + '">' + TAGS[e.m] + '</span></li>';
+    }
+    $('hist').innerHTML = h;
+  }
+  function render() {
+    lastDyn = '';
+    renderStatic();
+    renderDynamic();
+    draw();
+  }
+
+  // ---------- controls ----------
+  document.querySelectorAll('button[data-act]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var n = b.getAttribute('data-act');
+      if (n === 'method' && b.getAttribute('data-m') === state.method) return;
+      act(n);
+    });
+  });
+  function nextSpeed() {
+    speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+    renderStatic();
+  }
+  $('bSpeed').addEventListener('click', nextSpeed);
+  function zoomBy(f) { camEase = null; camOff.zoom = E.clamp(camOff.zoom * f, 0.15, 6); draw(); }
+  function viewReset() { camEase = { t0: performance.now(), f: { yaw: camOff.yaw, pitch: camOff.pitch, zoom: camOff.zoom, px: camOff.px, py: camOff.py } }; kick(); }
+  $('bZin').addEventListener('click', function () { zoomBy(1 / 1.25); });
+  $('bZout').addEventListener('click', function () { zoomBy(1.25); });
+  $('bView').addEventListener('click', viewReset);
+  // the scrubber: one undo entry per drag gesture, pushed on its first input
+  var scrub = $('scrub'), scrubbing = false;
+  scrub.addEventListener('input', function () {
+    if (!scrubbing) { var s0 = structuredClone(state); s0.playing = false; past.push(s0); scrubbing = true; }
+    state.playing = false;
+    state.t = E.clamp(parseFloat(scrub.value), 0, N);
+    shown = state.t; tween = null;
+    noteHist(state);
+    renderStatic(); renderDynamic(); draw();
+  });
+  function endScrub() { scrubbing = false; }
+  scrub.addEventListener('change', endScrub);
+  window.addEventListener('pointerup', endScrub);
+  window.addEventListener('pointercancel', endScrub);
+
+  // keys work wherever the focus is (also on the scrubber); a mapped key never also does its native action
+  document.addEventListener('keydown', function (ev) {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    var k = ev.key, map = { ArrowRight: 'next', ArrowLeft: 'prev', '.': 'fwd', ',': 'bwd', Home: 'home', End: 'end', ' ': 'play',
+      m: 'method', M: 'method', ']': 'qplus', '[': 'qminus', h: 'mem', H: 'mem', b: 'back', B: 'back', r: 'reset', R: 'reset' };
+    var cam = { v: 1, V: 1, '+': 1, '=': 1, '-': 1, _: 1, s: 1, S: 1 };
+    if (map[k] || cam[k] || k === 'ArrowUp' || k === 'ArrowDown') ev.preventDefault();
+    if (map[k]) { act(map[k]); return; }
+    if (k === 'v' || k === 'V') viewReset();
+    else if (k === '+' || k === '=') zoomBy(1 / 1.25);
+    else if (k === '-' || k === '_') zoomBy(1.25);
+    else if (k === 's' || k === 'S') nextSpeed();
+  });
+
+  // mouse: drag orbit, shift-drag or right-drag pan, wheel zoom, double-click view reset
+  var drag = null;
+  cv.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+  cv.addEventListener('pointerdown', function (ev) {
+    camEase = null;
+    drag = { x: ev.clientX, y: ev.clientY, pan: ev.shiftKey || ev.button === 2 || ev.button === 1 };
+    cv.setPointerCapture(ev.pointerId);
+    cv.style.cursor = drag.pan ? 'move' : 'grabbing';
+  });
+  cv.addEventListener('pointermove', function (ev) {
+    if (!drag) return;
+    var dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+    drag.x = ev.clientX; drag.y = ev.clientY;
+    if (drag.pan) {
+      var V = lastView, upp = V ? Math.max(0.002, E.dot(E.sub(poseCenter(), V.eye), V.fwd) / V.f) : 0.05;
+      camOff.px -= dx * upp; camOff.py += dy * upp;
+    } else {
+      camOff.yaw -= dx * 0.006;
+      camOff.pitch = E.clamp(camOff.pitch + dy * 0.005, -1.2, 1.2);
+    }
+    draw();
+  });
+  function poseCenter() { var x = ctxAt(shown); return poseAt(shown, x.c, cv.clientWidth / Math.max(1, cv.clientHeight)).target; }
+  function endDrag() { drag = null; cv.style.cursor = 'grab'; }
+  cv.addEventListener('pointerup', endDrag);
+  cv.addEventListener('pointercancel', endDrag);
+  cv.addEventListener('wheel', function (ev) {
+    ev.preventDefault();
+    zoomBy(Math.exp(E.clamp(ev.deltaY, -300, 300) * 0.0012));
+  }, { passive: false });
+  cv.addEventListener('dblclick', viewReset);
+  window.addEventListener('resize', function () { draw(); });
+
+  // ---------- ?t= params and the drive hook (applied synchronously, no tween) ----------
+  var P = new URLSearchParams(location.search);
+  if (P.has('t')) { var tv = parseFloat(P.get('t')); if (isFinite(tv)) state.t = E.clamp(tv, 0, N); }
+  if (P.get('method') === '500x' || P.get('method') === 'icae') state.method = P.get('method');
+  if (P.has('q')) { var qv = parseInt(P.get('q'), 10); if (qv >= 1 && qv <= 8) state.q = qv; }
+  if (P.get('mem') === '1') state.mem = true;
+  if (P.has('t')) { state.hist = []; noteHist(state); }
+  shown = state.t;
+  driving = true;
+  var drive = P.get('drive');
+  if (drive) drive.split(',').filter(Boolean).forEach(function (n) { act(n.trim()); });
+  driving = false;
+  shown = state.t;
+  render();
+  if (state.playing) kick();
+  if (P.get('selftest') === '1') selftest();
+  if (P.get('perf') === '1') perf();
+})();
+
+</script>
+</body>
+</html>
